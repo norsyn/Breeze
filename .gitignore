@@ -1,0 +1,9 @@
+.build/
+.DS_Store
+.swiftpm/
+
+Reports/
+*.log
+*.zip
+*.app/
+.env*
