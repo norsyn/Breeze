@@ -4,7 +4,7 @@
 
 See which component is heating up, check both fan speeds and decide how quickly your Mac cools down. Breeze starts in **System** mode so you can watch the readings while macOS runs the fans.
 
-**0.4.0 beta · Build 5** · Built and tested on a 15-core M5 Pro MacBook Pro. [Check compatibility](#built-and-tested-on) · [Get started](#get-started)
+**0.4.0 beta · Build 6** · Built and tested on a 15-core M5 Pro MacBook Pro. [Check compatibility](#built-and-tested-on) · [Get started](#get-started)
 
 ## 01 · Fan speed and temperature
 
@@ -18,7 +18,7 @@ Click a temperature to see its **Start** and **Full** lines. Gray dots mark Star
 
 A battery and a CPU need different cooling settings. On **Cooling**, select a component to see its history and edit its two thresholds. The current reading turns **orange at Start** and **red at Full**. Below Start it uses the normal text color. The same colors appear on Overview and in the panel header.
 
-![Switching between CPU, GPU, SSD and battery history while the CPU reading is red and the GPU reading is orange](docs/cooling.gif)
+![Switching among four live histories as the CPU drops below Full and the GPU cools toward Start](docs/cooling.gif)
 
 ## 03 · Adaptive cooling
 
@@ -26,7 +26,7 @@ Breeze takes the hottest probe in each group and compares it with that group’s
 
 ![Recorded M5 Pro workload at ten times speed showing both fans starting, accelerating and slowing to a stop](docs/adaptive.gif)
 
-*This 10× recording shows a CPU workload on the [test Mac](#what-we-measured-on-this-mac). The other demos use an earlier recording. The panels are native Breeze views. The desktop, menu bar, captions and clicks are illustrative.*
+*Adaptive replays a [recorded CPU workload](#what-we-measured-on-this-mac) at 10× speed. Overview and Cooling replay an earlier run at 4×. Settings uses readings from the System baseline of that run. The native panels and menu bar values share the same samples. The desktop, pointer, captions and menu interactions are staged.*
 
 ## 04 · Menu bar and fan response
 
@@ -57,6 +57,8 @@ Show the hottest temperature, the fastest fan speed or both. Choose Celsius or F
 In a 45-second sustained CPU workload, the CPU peaked at **69.7°C**. Fan 1 reached **4,987 RPM** and Fan 2 reached **5,296 RPM**. After the load ended, both targets decreased steadily for about 37 seconds. The fans reached roughly 2,080 RPM before macOS took over and stopped them. The run used CPU and GPU Full settings of 82°C, with 1 second up, 2 seconds of hold and 10 seconds down.
 
 A temporary test runner exercised Breeze’s controller logic and the installed 0.4.0 helper before the build 5 display changes. One authorization covered Adaptive, System, Full Blast, Adaptive re-entry and the 15-second test. Independent readings confirmed automatic mode on both fans afterward. The run tested the control path separately from the menu bar buttons.
+
+Build 6 passed local tests and read-only diagnostics on this Mac. Both fans reported automatic after installation. The earlier workload results do not verify privileged control in Build 6.
 
 ## Get started
 
@@ -102,7 +104,7 @@ These defaults are experimental preferences, not manufacturer limits. Apple disc
 
 The worker checks sensor coverage, thermal pressure, both fan modes, speeds and target ranges. Missing required readings, serious thermal pressure, conflicting control or lost communication end the session. A separate supervisor attempts to restore both fans to automatic if the worker fails. No software can guarantee recovery after every interruption. **If automatic mode is unconfirmed, stop the workload and restart the Mac before continuing.** Use System for unattended operation.
 
-Breeze sends no telemetry and makes no network connections. Preferences stay in macOS user defaults. Only the optional launch-at-login setting registers the app at login. The control session uses a local socket under `/tmp`, a temporary hash-checked helper copy under `/private/var/tmp` and an exclusive lock under `/private/var/run`. There is no always-on daemon. Interrupted sessions can leave temporary files.
+Breeze sends no telemetry and makes no network connections. Preferences stay in macOS user defaults. Only the optional launch-at-login setting registers the app at login. The control session uses a local socket under `/tmp`, a temporary hash-checked helper copy under `/private/var/tmp` and an exclusive lock under `/private/var/run`. Breeze checks the bundle signature and the helper’s build-time SHA-256 digest before prompting for access. The privileged launcher checks the copied helper again. These checks detect changes to the local build. Ad hoc signing does not establish publisher identity. There is no always-on daemon. Interrupted sessions can leave temporary files.
 
 For a local read-only report, run `/Applications/Breeze.app/Contents/MacOS/Breeze --diagnostics`. It lists the OS build, model identifier, sensor counts, fan limits and modes. It omits serial numbers, user names and sensor history.
 

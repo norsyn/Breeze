@@ -4,10 +4,13 @@ Start with a small change and describe the behavior you observed. For a bug, inc
 
 ```sh
 swift test
+swift scripts/CheckDemos.swift
 scripts/build.sh
 ```
 
-Both commands work without administrator privileges. CI builds and tests the software without touching fan controls. Never run a live fan test in CI.
+These commands work without administrator privileges. CI builds and tests the software without touching fan controls. Never run a live fan test in CI.
+
+For demo changes, replay recorded readings in the native views and keep the menu bar synchronized. The demo check decodes the GIFs and measures changes inside chart and menu regions. Inspect click timing, captions and values visually too. Keep raw recordings out of Git.
 
 ## Hardware reports
 

@@ -62,7 +62,7 @@ func work(_ path: String, pid: pid_t) throws {
                 throw ControlFault("Automatic mode unconfirmed")
             }
             lastSample = sample.time
-            try reply(fd, Update(sample, owned: false, regulator: regulator, demand: nil))
+            try reply(fd, Update(sample.forDisplay(detailed: command.includeOther), owned: false, regulator: regulator, demand: nil))
             continue
         }
         let frame = reader.sample(includeOther: command.includeOther)
@@ -132,7 +132,7 @@ func work(_ path: String, pid: pid_t) throws {
             }
             try beat(0)
         }
-        try reply(fd, Update(frame, owned: owned, regulator: regulator, demand: fraction))
+        try reply(fd, Update(frame.forDisplay(detailed: command.includeOther), owned: owned, regulator: regulator, demand: fraction))
     }
 }
 

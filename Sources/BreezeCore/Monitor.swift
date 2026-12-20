@@ -42,10 +42,26 @@ public struct Snapshot: Codable {
     public var fastest: Double? { fans.compactMap(\.actual).max() }
 
     public func hottest(_ group: Component? = nil) -> Sensor? {
-        sensors.filter { group == nil ? $0.group != .other : $0.group == group }.max { $0.value < $1.value }
+        sensors.lazy.filter { group == nil ? $0.group != .other : $0.group == group }.max { $0.value < $1.value }
     }
+    // Preserve probe order so tied readings select the same header and driver.
+    private var peaks: [Component: Int] {
+        var result = [Component: Int]()
+        for (index, sensor) in sensors.enumerated() where sensor.group != .other {
+            if let previous = result[sensor.group], sensors[previous].value >= sensor.value { continue }
+            result[sensor.group] = index
+        }
+        return result
+    }
+
     public var temperatures: [Component: Double] {
-        Dictionary(uniqueKeysWithValues: Component.controlled.compactMap { c in hottest(c).map { (c, $0.value) } })
+        peaks.mapValues { sensors[$0].value }
+    }
+
+    // Only compact the reply. Control and safety checks use every probe.
+    public func forDisplay(detailed: Bool) -> Snapshot {
+        if detailed { return self }
+        return Snapshot(time: time, sensors: peaks.values.sorted().map { sensors[$0] }, fans: fans)
     }
 }
 

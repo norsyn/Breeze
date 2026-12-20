@@ -130,7 +130,7 @@ struct History: View {
                             }
                         }
                     }.font(.system(size: 10, weight: .medium)).padding(6)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
+                    .background(Color(nsColor:.windowBackgroundColor).opacity(0.97), in: RoundedRectangle(cornerRadius: 7))
                     .offset(x: right ? x + 8 : x - 123, y: 2).allowsHitTesting(false)
                 }
             }
@@ -141,16 +141,25 @@ struct History: View {
     private func axis() -> (min:Double,max:Double,ticks:[Double]) {
         if graph != nil { return (0,10000,[0,5000,10000]) }
         if let curve, let probe {
-            let values = frames.compactMap { $0.levels[probe] }
             let a = Double(curve.start), b = Double(curve.full)
-            let lo = floor(min(values.min() ?? a,a)/5)*5-5
-            let hi = ceil(max(values.max() ?? b,b)/5)*5+5
+            var low = a, high = b
+            for frame in frames {
+                guard let value = frame.levels[probe] else { continue }
+                low = min(low, value)
+                high = max(high, value)
+            }
+            let lo = floor(low/5)*5-5
+            let hi = ceil(high/5)*5+5
             let gap = (hi-lo) * 0.15
             return (lo,hi,[lo,a,b,hi].filter { ($0 != lo || a-lo >= gap) && ($0 != hi || hi-b >= gap) })
         }
-        let values = frames.flatMap { $0.levels.values }
-        let lo = min(30,floor((values.min() ?? 30)/10)*10)
-        let hi = max(105,ceil((values.max() ?? 105)/10)*10)
+        var lo = 30.0, hi = 105.0
+        for frame in frames {
+            for value in frame.levels.values {
+                if value < lo { lo = floor(value/10)*10 }
+                if value > hi { hi = ceil(value/10)*10 }
+            }
+        }
         return (lo,hi,Array(stride(from:lo,through:hi,by:20)))
     }
 }

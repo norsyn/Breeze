@@ -20,7 +20,8 @@ public struct HistoryBuffer<Element> {
             guard let item = slots[(slots.count + next - i - 1) % slots.count], keep(item) else { break }
             result.append(item)
         }
-        return result.reversed()
+        result.reverse()
+        return result
     }
 }
 

@@ -7,3 +7,7 @@ Reports/
 *.zip
 *.app/
 .env*
+*.p12
+*.pem
+*.key
+*.mobileprovision

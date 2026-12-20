@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import Security
 import BreezeCore
 
 // Sessions require interactive macOS authorization. Only an exact, verified
@@ -81,13 +82,25 @@ final class Controller: ObservableObject {
         }
     }
 
+    static func verifiedHelper(_ data: Data) throws -> String {
+        var code: SecStaticCode?
+        let flags = SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckNestedCode)
+        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        guard hash == Bundle.main.object(forInfoDictionaryKey: "BreezeHelperSHA256") as? String,
+              SecStaticCodeCreateWithPath(Bundle.main.bundleURL as CFURL, [], &code) == errSecSuccess,
+              let code, SecStaticCodeCheckValidity(code, flags, nil) == errSecSuccess else {
+            throw ControlFault("Bundle integrity check failed. Reinstall Breeze.")
+        }
+        return hash
+    }
+
     private func authorize() throws {
         let path = "/Applications/Breeze.app/Contents/Helpers/BreezeHelper"
         guard Bundle.main.bundlePath == "/Applications/Breeze.app", modelID() == "Mac17,13",
               let data = FileManager.default.contents(atPath: path) else {
             throw ControlFault("Control requires the installed M5 Pro app.")
         }
-        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let hash = try Self.verifiedHelper(data)
         socketPath = "/tmp/breeze-" + UUID().uuidString
         listener = try Channel.open(socketPath, server: true)
         guard chmod(socketPath, 0o600) == 0 else { throw ControlFault("Cannot protect the control socket") }
@@ -96,6 +109,8 @@ final class Controller: ObservableObject {
         // on both success and failure so an interrupted test can be diagnosed.
         let script = """
         set -eu
+        umask 077
+        export PATH=/usr/bin:/bin:/usr/sbin:/sbin
         d=$(/usr/bin/mktemp -d /private/var/tmp/breeze.XXXXXXXX)
         trap '/bin/rm -f "$d/helper"; /bin/rmdir "$d"' EXIT
         /bin/cp "\(path)" "$d/helper"
@@ -144,7 +159,7 @@ final class Controller: ObservableObject {
             let fd = accept(listener, nil, nil)
             guard fd >= 0 else { return }
             var uid = uid_t.max, gid = gid_t.max
-            guard getpeereid(fd, &uid, &gid) == 0, uid == 0 else { close(fd); return }
+            guard fcntl(fd, F_SETFD, FD_CLOEXEC) == 0, getpeereid(fd, &uid, &gid) == 0, uid == 0 else { close(fd); return }
             guard !Self.conflict else { close(fd); stop("Another fan app opened."); return }
             client = fd
             var one: Int32 = 1
@@ -161,10 +176,10 @@ final class Controller: ObservableObject {
                 guard let update = try buffer.consume(bytes.prefix(n)) else { return }
                 pending = nil
                 connected = true
-                active = true
+                if !active { active = true }
                 receive?(update.sample)
                 if requested == mode {
-                    busy = false
+                    if busy { busy = false }
                     switch mode {
                     case .system: status = "macOS manages the fans · access ready"
                     case .full, .test:

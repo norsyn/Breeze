@@ -114,6 +114,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 }
 
 try MainActor.assumeIsolated {
+if CommandLine.arguments.contains("--verify-bundle") {
+    do {
+        let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/BreezeHelper")
+        _ = try Controller.verifiedHelper(Data(contentsOf: helper))
+        print("Bundle and helper verified")
+        exit(0)
+    } catch {
+        fputs("Bundle verification failed.\n", stderr)
+        exit(1)
+    }
+}
 if CommandLine.arguments.contains("--diagnostics") || CommandLine.arguments.contains("--sample") {
     let sample = try Monitor().sample(includeOther: true)
     print("Breeze", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "source")

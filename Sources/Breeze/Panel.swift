@@ -147,6 +147,7 @@ struct Panel: View {
 
     private var overview: some View {
         let current = frame
+        let history = model.history
         return VStack(spacing: 7) {
             HStack { ForEach(fans) { Dial(fan:$0, measured:current?.speed($0.id), blasting: blast) } }
             HStack(spacing:14) {
@@ -162,7 +163,7 @@ struct Panel: View {
                     }.buttonStyle(.plain).accessibilityValue(visible ? "Shown" : "Hidden")
                 }
             }
-            History(frames:model.history,minutes:model.minutes,units:model.units,graph:model.graph)
+            History(frames:history,minutes:model.minutes,units:model.units,graph:model.graph)
             HStack(spacing:3) {
                 ForEach(Component.controlled) { c in
                     Button {
@@ -178,7 +179,7 @@ struct Panel: View {
                     }.buttonStyle(.plain).help(solo == c ? "Show all temperatures" : "Show only \(c.rawValue)")
                 }
             }.padding(4).background(.secondary.opacity(0.13),in:RoundedRectangle(cornerRadius:12))
-            History(frames:model.history,minutes:model.minutes,units:model.units,probe:solo,curve:solo.map(thresholds))
+            History(frames:history,minutes:model.minutes,units:model.units,probe:solo,curve:solo.map(thresholds))
         }
     }
 

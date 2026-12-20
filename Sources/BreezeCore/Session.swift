@@ -34,7 +34,8 @@ public enum Channel {
         let size = MemoryLayout<sockaddr_un>.size
         addr.sun_len = UInt8(size)
         let pathBytes = Array(path.utf8) + [0]
-        guard fd >= 0, pathBytes.count <= MemoryLayout.size(ofValue: addr.sun_path) else {
+        guard fd >= 0, fcntl(fd, F_SETFD, FD_CLOEXEC) == 0, !path.utf8.contains(0),
+              pathBytes.count <= MemoryLayout.size(ofValue: addr.sun_path) else {
             if fd >= 0 { close(fd) }
             throw ControlFault("Control socket unavailable")
         }
