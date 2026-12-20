@@ -4,6 +4,8 @@
 
 See which component is heating up, check both fan speeds and decide how quickly your Mac cools down. Breeze starts in **System** mode so you can watch the readings while macOS runs the fans.
 
+**[Try the interactive demo](https://breezemac.app/)** — Switch to Full Blast, simulate a heavy workload or adjust cooling thresholds in your browser. No download required. The demo never touches your Mac’s fans.
+
 **0.4.0 beta · Build 6** · Built and tested on a 15-core M5 Pro MacBook Pro. [Build 6 test results](#what-we-measured-on-this-mac) · [Compatibility](#built-and-tested-on) · [Get started](#get-started)
 
 ## 01 · Fan speed and temperature
