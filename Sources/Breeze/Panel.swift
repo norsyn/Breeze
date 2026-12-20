@@ -59,6 +59,24 @@ struct Panel: View {
     private func temperature(_ n: Double?) -> String {
         n.map { String(format: "%.1f°", model.units.display($0)) } ?? "—"
     }
+    private func thresholds(_ component: Component) -> Curve {
+        model.settings.curves[component] ?? component.suggestion
+    }
+
+    private func reading(_ component: Component) -> some View {
+        let value = frame?.levels[component]
+        let color: Color
+        let status: String
+        switch thresholds(component).level(at: value) {
+        case .full: (color, status) = (.red, "At or above Full")
+        case .cooling: (color, status) = (.orange, "At or above Start")
+        case .below: (color, status) = (.primary, "Below Start")
+        case nil: (color, status) = (.secondary, "No reading")
+        }
+        return Text(temperature(value)).foregroundStyle(color)
+            .accessibilityValue(status).help(status)
+    }
+
     private var blast: Bool { control.active && control.mode == .full }
     private let supported = modelID() == "Mac17,13"
 
@@ -69,7 +87,7 @@ struct Panel: View {
                 Text("Breeze").font(.title3.bold())
                 Spacer()
                 Text(peak?.rawValue ?? "Peak").foregroundStyle(.secondary)
-                Text(temperature(frame?.levels[peak ?? .cpu])).font(.title3.weight(.semibold))
+                reading(peak ?? .cpu).font(.title3.weight(.semibold))
                 Button {
                     settingsOpen.toggle()
                 } label: { Image(systemName:"gearshape").font(.title2).foregroundStyle(.secondary) }
@@ -153,14 +171,14 @@ struct Panel: View {
                     } label: {
                         VStack(spacing:2) {
                             dotLabel(c)
-                            Text(temperature(current?.levels[c])).font(.title3.weight(.semibold))
+                            reading(c).font(.title3.weight(.semibold))
                         }.frame(maxWidth:.infinity).padding(.vertical,5)
                             .background(solo == c ? Color(nsColor:.controlBackgroundColor) : .clear,in:RoundedRectangle(cornerRadius:8))
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain).help(solo == c ? "Show all temperatures" : "Show only \(c.rawValue)")
                 }
             }.padding(4).background(.secondary.opacity(0.13),in:RoundedRectangle(cornerRadius:12))
-            History(frames:model.history,minutes:model.minutes,units:model.units,probe:solo)
+            History(frames:model.history,minutes:model.minutes,units:model.units,probe:solo,curve:solo.map(thresholds))
         }
     }
 
@@ -183,8 +201,7 @@ struct Panel: View {
     }
 
     private var cooling: some View {
-        let current = frame
-        let curve = model.settings.curves[selected] ?? selected.suggestion
+        let curve = thresholds(selected)
         return VStack(spacing:11) {
             Grid(horizontalSpacing:22, verticalSpacing:4) {
                 GridRow {
@@ -196,7 +213,7 @@ struct Panel: View {
                 ForEach(Component.controlled) { c in
                     GridRow {
                         probeButton(c)
-                        Text(temperature(current?.levels[c])).fontWeight(.medium)
+                        reading(c).fontWeight(.medium)
                         field(c, \.start, c.startRange)
                         field(c, \.full, c.fullRange)
                     }
@@ -212,7 +229,10 @@ struct Panel: View {
             History(frames:model.history,minutes:model.minutes,units:model.units,probe:selected,curve:curve)
                 .frame(maxHeight:180)
             HStack {
-                Text("● Now \(temperature(current?.levels[selected]))").foregroundStyle(selected.tint)
+                HStack(spacing: 4) {
+                    Text("● Now").foregroundStyle(selected.tint)
+                    reading(selected)
+                }
                 Spacer()
                 Text("··· Start \(model.units.whole(curve.start))°").foregroundStyle(.secondary)
                 Spacer()

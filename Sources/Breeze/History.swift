@@ -145,7 +145,7 @@ struct History: View {
             let a = Double(curve.start), b = Double(curve.full)
             let lo = floor(min(values.min() ?? a,a)/5)*5-5
             let hi = ceil(max(values.max() ?? b,b)/5)*5+5
-            let gap = (hi-lo)*0.09
+            let gap = (hi-lo) * 0.15
             return (lo,hi,[lo,a,b,hi].filter { ($0 != lo || a-lo >= gap) && ($0 != hi || hi-b >= gap) })
         }
         let values = frames.flatMap { $0.levels.values }

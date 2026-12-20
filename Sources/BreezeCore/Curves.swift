@@ -45,6 +45,14 @@ public struct Curve: Codable, Equatable {
     public var start: Int
     public var full: Int
     public init(start: Int, full: Int) { self.start = start; self.full = full }
+    public enum Level { case below, cooling, full }
+
+    public func level(at temperature: Double?) -> Level? {
+        guard let temperature, temperature.isFinite else { return nil }
+        if temperature >= Double(full) { return .full }
+        return temperature >= Double(start) ? .cooling : .below
+    }
+
     public func demand(_ t: Double) -> Double {
         (t - Double(start)) / Double(max(1, full - start))
     }

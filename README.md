@@ -1,18 +1,30 @@
 # Breeze
 
-**See what’s hot and hear how the fans respond.** Breeze lives in the macOS menu bar. It shows the hottest component, the faster of two measured fan speeds, or both. Open the wind icon for a closer look.
+Breeze puts the hottest component temperature and the fastest measured fan speed in your Mac’s menu bar. Open the wind icon to see both fans, compare four component temperatures and tune how quickly the fans respond.
 
-**0.4.0 beta** · SwiftUI + AppKit · Apple silicon · MIT
+**0.4.0 beta · Build 5** &nbsp; · &nbsp; Apple silicon &nbsp; · &nbsp; SwiftUI + AppKit &nbsp; · &nbsp; MIT
+
+## Read temperatures at a glance
+
+On **Overview** and **Cooling**, each temperature follows its own component’s thresholds. The peak reading in the panel header follows the same rule.
+
+| Reading | Color |
+| --- | --- |
+| Below Start | Normal text |
+| At or above Start and below Full | 🟠 Orange |
+| At or above Full | 🔴 Red |
+
+The dots and graph traces keep their component colors. Click a temperature on Overview to isolate its history. The **gray dotted line** marks Start and the **red dashed line** marks Full. Click the same temperature again to restore all four traces.
 
 | Overview | Cooling |
 | :--- | :--- |
-| <img src="docs/overview.gif" width="385" alt="Hide and restore Fan 2, then isolate CPU temperature"> | <img src="docs/cooling.gif" width="385" alt="Switch between CPU, GPU, SSD and battery history with gray start and red full markers"> |
-| Click a fan legend to hide a line. Click a component to isolate it. Hover over either graph to read a past sample while the gauges stay live. | Select a component and adjust where cooling starts and reaches full speed. The gray dots mark Start and the red dashes mark Full. |
+| <img src="docs/overview.gif" width="385" alt="Hide Fan 2, then isolate CPU and GPU to see their Start and Full lines"> | <img src="docs/cooling.gif" width="385" alt="A red CPU reading and orange GPU reading in the Now column as the selected history changes"> |
+| Click either fan legend to toggle its line. Hover over a graph to inspect a sample while the gauges stay live. | Select a component to compare its history with its thresholds. Edit Start and Full independently for each component. |
 | **Adaptive under load** | **Settings** |
-| <img src="docs/adaptive.gif" width="385" alt="Recorded M5 Pro readings at ten times speed as both fans accelerate and slow down"> | <img src="docs/settings.gif" width="385" alt="Change menu bar readings and slow the ramp down"> |
-| A recorded M5 Pro workload at 10× speed. Each fan has its own RPM range. | Choose menu bar readings, °C or °F, 1, 5 or 10 minutes of history, launch at login and response timing. |
+| <img src="docs/adaptive.gif" width="385" alt="Recorded M5 Pro readings at ten times speed showing fan spin-up, cooldown and automatic handoff"> | <img src="docs/settings.gif" width="385" alt="Change menu bar readings, switch between Celsius and Fahrenheit and adjust Ramp Down"> |
+| Watch both fans respond to CPU load, ease down and return to macOS control at 10× speed. | Choose a menu bar layout, temperature unit and history length. Adjust Ramp Up, Hold and Ramp Down. |
 
-The animations use native panel renders with readings from an earlier M5 Pro test. Click indicators and the recording label are added for the demos. Live history stays in memory.
+These demos use native panels rendered with recorded M5 Pro readings. Overview and Cooling use an earlier, hotter sample to show both alert colors. Adaptive uses the workload described below. The click indicators and recording captions appear only in the demos.
 
 ## Built and tested on
 
@@ -26,7 +38,13 @@ The animations use native panel renders with readings from an earlier M5 Pro tes
 | Fan 2 | 2,000–9,072 RPM |
 | Readable temperatures | 63 CPU, 42 GPU, 1 SSD, 3 battery, 149 other |
 
-**Fan control is experimental and restricted to Mac17,13 with the exact fan ranges above.** Monitoring on other Macs is unverified. A deployment target describes the build, not a hardware compatibility guarantee. Breeze uses an undocumented SMC interface that may change across macOS updates.
+**Fan control is experimental and restricted to Mac17,13 with the exact fan ranges above.** Monitoring on other Macs is unverified. The macOS 14 deployment target does not establish hardware compatibility. Breeze uses an undocumented SMC interface that may change across macOS updates.
+
+### What we measured on this Mac
+
+In a 45-second sustained CPU workload, the CPU peaked at **69.7°C**. Fan 1 reached **4,987 RPM** and Fan 2 reached **5,296 RPM**. After the load ended, both targets decreased steadily for about 37 seconds. The fans reached roughly 2,080 RPM before macOS took over and stopped them. The run used CPU and GPU Full settings of 82°C, with 1 second up, 2 seconds of hold and 10 seconds down.
+
+A temporary test runner exercised Breeze’s controller logic and the installed 0.4.0 helper before the build 5 display changes. One authorization covered Adaptive, System, Full Blast, Adaptive re-entry and the 15-second test. Independent readings confirmed automatic mode on both fans afterward. The run tested the control path separately from the menu bar buttons.
 
 ## Get started
 

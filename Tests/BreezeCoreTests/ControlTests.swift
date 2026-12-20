@@ -18,6 +18,19 @@ final class ControlTests: XCTestCase {
         XCTAssertGreaterThan(falling,0.50)
         XCTAssertGreaterThan(try XCTUnwrap(step(11,gpu:84)),falling)
     }
+    func testTemperatureColorsUseEachConfiguredBoundary() {
+        for curve in Component.controlled.map(\.suggestion) + [Curve(start: 58, full: 82)] {
+            let start = Double(curve.start), full = Double(curve.full)
+            XCTAssertNil(curve.level(at: nil))
+            XCTAssertNil(curve.level(at: .nan))
+            XCTAssertEqual(curve.level(at: start - 0.1), .below)
+            XCTAssertEqual(curve.level(at: start), .cooling)
+            XCTAssertEqual(curve.level(at: full - 0.1), .cooling)
+            XCTAssertEqual(curve.level(at: full), .full)
+            XCTAssertEqual(curve.level(at: full + 1), .full)
+        }
+    }
+
     func testIndependentDemand() throws {
         XCTAssertEqual(try step(0,cpu:66,gpu:70,ssd:60,battery:38),0.75)
         XCTAssertEqual(try step(1,battery:44),1)
