@@ -10,7 +10,9 @@ See which component is heating up, check both fan speeds and decide how quickly 
 
 ## 01 · Fan speed and temperature
 
-Click the wind icon to open Breeze. Each gauge shows the measured RPM against that fan’s own maximum. Click a fan legend to hide its line, or hover over a chart to inspect a past reading while the gauges stay live.
+Click the wind icon to open Breeze. Each gauge shows the measured RPM against that fan’s own maximum. Click a fan legend to hide its line, or hover over a chart to inspect a past reading while the gauges keep moving.
+
+In the development build, charts and hover labels show local clock time down to the second. The charts, fan gauges and Overview temperatures run two seconds behind, filling in the motion between readings. Normal monitoring still polls every two seconds. The menu bar, warnings and fan controls use the latest measurements. Reduce Motion switches the panel back to discrete updates.
 
 ![Hiding and restoring Fan 2, then isolating CPU and GPU temperature history on Overview](docs/overview.gif)
 
@@ -28,7 +30,7 @@ Breeze takes the hottest probe in each group and compares it with that group’s
 
 ![Recorded M5 Pro workload at ten times speed showing both fans starting, accelerating and slowing to a stop](docs/adaptive.gif)
 
-*All four demos use [Build 6 readings](#what-we-measured-on-this-mac) from the same M5 Pro run. Overview and Cooling play at 4×, Adaptive at 10× and Settings at 1×. The native panels and menu bar share the same samples. The pointer, captions and settings changes illustrate how to use Breeze. They did not change the recorded workload.*
+*All four demos use [Build 6 readings](#what-we-measured-on-this-mac) from the same M5 Pro run. Overview and Cooling play at 4×, Adaptive at 10× and Settings at 1×. The demos replay those samples in the development build. The chart clocks use an illustrative start time because the recording stores elapsed seconds. The pointer, captions and settings changes illustrate how to use Breeze. They did not change the recorded workload.*
 
 ## 04 · Menu bar and fan response
 

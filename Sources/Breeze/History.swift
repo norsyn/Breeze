@@ -1,17 +1,7 @@
 import SwiftUI
 import BreezeCore
 
-struct Frame {
-    let time: Date
-    let levels: [Component: Double]
-    let speeds: [Double?]
-    init(_ sample: Snapshot) {
-        time = sample.time
-        levels = sample.temperatures
-        speeds = sample.fans.map(\.actual)
-    }
-    func speed(_ i: Int) -> Double? { speeds.indices.contains(i) ? speeds[i] : nil }
-}
+typealias Frame = DisplayFrame
 
 extension Component {
     var tint: Color {
@@ -25,10 +15,11 @@ extension Component {
     }
 }
 
-func elapsed(_ seconds: Double) -> String {
-    let s = max(0, Int(seconds.rounded()))
-    return String(format: "%d:%02d", s/60, s%60)
-}
+private let clockLabel: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.dateFormat = "HH:mm:ss"
+    return formatter
+}()
 
 struct History: View {
     let frames: [Frame]
@@ -48,7 +39,7 @@ struct History: View {
         let focus = hover.flatMap { fraction -> Frame? in
             let t = start.addingTimeInterval(fraction * length)
             guard let first = frames.first, t >= first.time.addingTimeInterval(-1) else { return nil }
-            return frames.min { abs($0.time.timeIntervalSince(t)) < abs($1.time.timeIntervalSince(t)) }
+            return frames.lazy.filter { $0.time >= start }.min { abs($0.time.timeIntervalSince(t)) < abs($1.time.timeIntervalSince(t)) }
         }
         Canvas { ctx, size in
             let w = size.width-40, h = size.height-29
@@ -69,7 +60,7 @@ struct History: View {
                 ctx.draw(Text(label).font(.system(size:11)).foregroundColor(full ? .red : .secondary), at: CGPoint(x:28,y:py), anchor:.trailing)
             }
             for i in 0...4 {
-                let label = i == 4 ? "Now" : "−" + elapsed(length * Double(4-i)/4)
+                let label = clockLabel.string(from: start.addingTimeInterval(length * Double(i)/4))
                 ctx.draw(Text(label).font(.system(size:11)).foregroundColor(.secondary), at: CGPoint(x:34+w*Double(i)/4,y:size.height-7), anchor: i == 0 ? .leading : i == 4 ? .trailing : .center)
             }
             let current = focus ?? frames.last
@@ -77,6 +68,7 @@ struct History: View {
                 let px = x(frame.time)
                 line(CGPoint(x:px,y:5),CGPoint(x:px,y:h+10),.secondary.opacity(0.65),[2,3])
             }
+            ctx.clip(to: Path(CGRect(x: 34, y: 0, width: w+6, height: h+14)))
             func trace(_ tint: Color, dashed: Bool = false, read: (Frame)->Double?) {
                 var path = Path(), gap = true
                 for f in frames {
@@ -115,7 +107,7 @@ struct History: View {
                     let right = (hover ?? 0) < 0.5
                     let x = 34 + (hover ?? 0) * w
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("−" + elapsed(end.timeIntervalSince(f.time))).foregroundStyle(.secondary)
+                        Text(clockLabel.string(from: f.time)).monospacedDigit().foregroundStyle(.secondary)
                         if let graph {
                             ForEach(0..<2, id: \.self) { i in
                                 if graph != (i == 0 ? .second : .first), let value = f.speed(i) {

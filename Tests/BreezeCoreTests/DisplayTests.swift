@@ -39,3 +39,27 @@ final class DisplayTests: XCTestCase {
         }
     }
 }
+
+extension DisplayTests {
+    func testDelayedPlayback() throws {
+        let origin = Date(timeIntervalSinceReferenceDate: 0)
+        func sample(_ second: Double, _ temp: Double, _ rpm: Double?) -> DisplayFrame {
+            DisplayFrame(Snapshot(time: origin.addingTimeInterval(second),
+                                  sensors: [Sensor("Tp00", temp)!],
+                                  fans: [Fan(id: 0, actual: rpm, low: 2000, high: 8400, manual: false)]))
+        }
+        let frames = [sample(0, 50, 2000), sample(2, 56, 3200), sample(4, 52, 2400)]
+        for step in 0...60 {
+            let now = origin.addingTimeInterval(2 + Double(step) / 30)
+            let point = try XCTUnwrap(DisplayFrame.playback(frames, at: now).last)
+            XCTAssertEqual(try XCTUnwrap(point.speed(0)), 2000 + Double(step)*20, accuracy: 0.001)
+            XCTAssertEqual(try XCTUnwrap(point.levels[.cpu]), 50 + Double(step)/10, accuracy: 0.001)
+        }
+        XCTAssertEqual(DisplayFrame.playback(frames, at: origin).count, 1)
+        XCTAssertEqual(DisplayFrame.playback(frames, at: origin.addingTimeInterval(10)).last?.speed(0), 2400)
+        let fast = [frames[0], sample(0.5, 52, nil), frames[1], frames[2]]
+        let point = DisplayFrame.playback(fast, at: origin.addingTimeInterval(3.25)).last
+        XCTAssertNil(point?.speed(0))
+        XCTAssertEqual(point?.levels[.cpu], 54)
+    }
+}

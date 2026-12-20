@@ -22,7 +22,6 @@ private struct Dial: View {
                         Circle().trim(from: 0, to: 230/360 * fraction)
                             .stroke(color(fan.id), style: stroke)
                             .shadow(color: color(fan.id).opacity(glow ? 0.55 : 0), radius: glow ? 6 : 0)
-                            .animation(reduceMotion ? nil : .easeInOut(duration: 0.42), value: fraction)
                     }
                 }.frame(width: 114, height: 114).rotationEffect(.degrees(155)).offset(y: 16)
                 .onChange(of: blasting && !reduceMotion, initial: true) { _, pulse in
@@ -32,7 +31,7 @@ private struct Dial: View {
                 }
                 VStack(spacing: 1) {
                     Text("Fan \(fan.id+1)").font(.callout.weight(.medium)).foregroundStyle(color(fan.id))
-                    Text(rpm(measured)).font(.system(size: 24, weight: .semibold, design: .rounded))
+                    Text(rpm(measured)).monospacedDigit().font(.system(size: 24, weight: .semibold, design: .rounded))
                     Text("RPM").font(.caption2).foregroundStyle(.secondary)
                 }.offset(y: 14)
             }.frame(maxWidth: .infinity).frame(height: 98)
@@ -64,7 +63,10 @@ struct Panel: View {
     }
 
     private func reading(_ component: Component) -> some View {
-        let value = frame?.levels[component]
+        return reading(component, value: frame?.levels[component])
+    }
+
+    private func reading(_ component: Component, value: Double?) -> some View {
         let color: Color
         let status: String
         switch thresholds(component).level(at: value) {
@@ -145,9 +147,27 @@ struct Panel: View {
         }
     }
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @ViewBuilder private func playback<Content: View>(
+        @ViewBuilder content: @escaping ([Frame]) -> Content
+    ) -> some View {
+        if reduceMotion {
+            content(model.history)
+        } else {
+            let samples = model.playbackHistory
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: samples.count < 2)) { tick in
+                content(Frame.playback(samples, at: tick.date))
+            }
+        }
+    }
+
     private var overview: some View {
-        let current = frame
-        let history = model.history
+        playback { history in overview(history) }
+    }
+
+    private func overview(_ history: [Frame]) -> some View {
+        let current = history.last
         return VStack(spacing: 7) {
             HStack { ForEach(fans) { Dial(fan:$0, measured:current?.speed($0.id), blasting: blast) } }
             HStack(spacing:14) {
@@ -172,7 +192,7 @@ struct Panel: View {
                     } label: {
                         VStack(spacing:2) {
                             dotLabel(c)
-                            reading(c).font(.title3.weight(.semibold))
+                            reading(c, value: current?.levels[c]).monospacedDigit().font(.title3.weight(.semibold))
                         }.frame(maxWidth:.infinity).padding(.vertical,5)
                             .background(solo == c ? Color(nsColor:.controlBackgroundColor) : .clear,in:RoundedRectangle(cornerRadius:8))
                             .contentShape(Rectangle())
@@ -227,7 +247,9 @@ struct Panel: View {
                 Button("Reset thresholds") { model.settings.curves[selected] = selected.suggestion }
                     .buttonStyle(.link).font(.callout).help("Restore \(selected.rawValue) suggestions")
             }
-            History(frames:model.history,minutes:model.minutes,units:model.units,probe:selected,curve:curve)
+            playback { history in
+                History(frames:history,minutes:model.minutes,units:model.units,probe:selected,curve:curve)
+            }
                 .frame(maxHeight:180)
             HStack {
                 HStack(spacing: 4) {

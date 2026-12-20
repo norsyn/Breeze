@@ -30,6 +30,12 @@ final class Model: ObservableObject {
         guard let end = buffer.last?.time else { return [] }
         return buffer.recent { end.timeIntervalSince($0.time) <= Double(minutes * 60) }
     }
+    // Include the delay and a preceding point for the left edge.
+    var playbackHistory: [Frame] {
+        guard let end = buffer.last?.time else { return [] }
+        let span = Double(minutes * 60) + Frame.delay + 8
+        return buffer.recent { end.timeIntervalSince($0.time) <= span }
+    }
     var latest: Frame? { buffer.last }
     var detailed = false
     var usingHelper = false
