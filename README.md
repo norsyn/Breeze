@@ -120,6 +120,10 @@ Breeze sends no telemetry and makes no network connections. Preferences stay in 
 
 For a local read-only report, run `/Applications/Breeze.app/Contents/MacOS/Breeze --diagnostics`. It lists the OS build, model identifier, sensor counts, fan limits and modes. It omits serial numbers, user names and sensor history.
 
+## Contact
+
+Questions or feedback? Email [hello@breezemac.app](mailto:hello@breezemac.app).
+
 ## Development and credit
 
 See [Contributing](CONTRIBUTING.md) for testing and compatibility reports. The optional **Test · 15s** in Settings runs a short attended hardware check. Expect loud fans. Verify both speeds and automatic mode afterward. Never run it in CI.
