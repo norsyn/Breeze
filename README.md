@@ -4,7 +4,7 @@
 
 See which component is heating up, check both fan speeds and decide how quickly your Mac cools down. Breeze starts in **System** mode so you can watch the readings while macOS runs the fans.
 
-**0.4.0 beta · Build 6** · Built and tested on a 15-core M5 Pro MacBook Pro. [Check compatibility](#built-and-tested-on) · [Get started](#get-started)
+**0.4.0 beta · Build 6** · Built and tested on a 15-core M5 Pro MacBook Pro. [Build 6 test results](#what-we-measured-on-this-mac) · [Compatibility](#built-and-tested-on) · [Get started](#get-started)
 
 ## 01 · Fan speed and temperature
 
@@ -18,7 +18,7 @@ Click a temperature to see its **Start** and **Full** lines. Gray dots mark Star
 
 A battery and a CPU need different cooling settings. On **Cooling**, select a component to see its history and edit its two thresholds. The current reading turns **orange at Start** and **red at Full**. Below Start it uses the normal text color. The same colors appear on Overview and in the panel header.
 
-![Switching among four live histories as the CPU drops below Full and the GPU cools toward Start](docs/cooling.gif)
+![Build 6 CPU readings cross Start and stay below Full while the GPU, SSD and battery stay below Start](docs/cooling.gif)
 
 ## 03 · Adaptive cooling
 
@@ -26,7 +26,7 @@ Breeze takes the hottest probe in each group and compares it with that group’s
 
 ![Recorded M5 Pro workload at ten times speed showing both fans starting, accelerating and slowing to a stop](docs/adaptive.gif)
 
-*Adaptive replays a [recorded CPU workload](#what-we-measured-on-this-mac) at 10× speed. Overview and Cooling replay an earlier run at 4×. Settings uses readings from the System baseline of that run. The native panels and menu bar values share the same samples. The desktop, pointer, captions and menu interactions are staged.*
+*All four demos use [Build 6 readings](#what-we-measured-on-this-mac) from the same M5 Pro run. Overview and Cooling play at 4×, Adaptive at 10× and Settings at 1×. The native panels and menu bar share the same samples. The pointer, captions and settings changes illustrate how to use Breeze. They did not change the recorded workload.*
 
 ## 04 · Menu bar and fan response
 
@@ -54,11 +54,21 @@ Show the hottest temperature, the fastest fan speed or both. Choose Celsius or F
 
 ### What we measured on this Mac
 
-In a 45-second sustained CPU workload, the CPU peaked at **69.7°C**. Fan 1 reached **4,987 RPM** and Fan 2 reached **5,296 RPM**. After the load ended, both targets decreased steadily for about 37 seconds. The fans reached roughly 2,080 RPM before macOS took over and stopped them. The run used CPU and GPU Full settings of 82°C, with 1 second up, 2 seconds of hold and 10 seconds down.
+**Build 6 · December 20, 2026** — After warming up, we ran a sustained CPU workload for 45 seconds. The hottest CPU probe reached **74.7°C**. macOS reported nominal thermal pressure throughout the run.
 
-A temporary test runner exercised Breeze’s controller logic and the installed 0.4.0 helper before the build 5 display changes. One authorization covered Adaptive, System, Full Blast, Adaptive re-entry and the 15-second test. Independent readings confirmed automatic mode on both fans afterward. The run tested the control path separately from the menu bar buttons.
+| Build 6 check | Fan 1 | Fan 2 |
+| --- | ---: | ---: |
+| Adaptive peak under sustained load | 6,304 RPM | 6,756 RPM |
+| Just before automatic handoff | 2,066 RPM | 2,072 RPM |
+| Full Blast peak | 8,413 RPM | 9,083 RPM |
+| 15-second test peak | 8,426 RPM | 9,112 RPM |
+| Final check | Automatic · 0 RPM | Automatic · 0 RPM |
 
-Build 6 passed local tests and read-only diagnostics on this Mac. Both fans reported automatic after installation. The earlier workload results do not verify privileged control in Build 6.
+macOS took over about **46 seconds** after the load ended. Once the fan targets started falling, neither rose again before handoff. No downward target step exceeded 250 RPM. The test used CPU and GPU Start values of 58°C and 55°C, Full at 82°C for both, and 1 second up, 2 seconds of hold and 10 seconds down.
+
+**One macOS authorization** covered Adaptive → System → Full Blast → System → Adaptive → System → 15-second test. The same helper session stayed connected until the timed test ended it. Independent readings confirmed both fans returned to automatic.
+
+A temporary runner exercised the Build 6 controller code and installed helper separately from the menu bar buttons. The timed-test peaks come from the helper. The other readings come from an independent monitor sampling about twice a second. Sampling times differ, and measured speeds can briefly exceed the requested maximum. These results describe one Mac and one workload.
 
 ## Get started
 
