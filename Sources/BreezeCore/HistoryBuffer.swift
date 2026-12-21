@@ -28,6 +28,10 @@ public struct HistoryBuffer<Element> {
 public enum Degrees: String, CaseIterable {
     case celsius = "°C", fahrenheit = "°F"
     public func display(_ c: Double) -> Double { self == .celsius ? c : c * 1.8 + 32 }
+    public func reading(_ c: Double, decimals: Bool = false) -> String {
+        let value = display(c)
+        return decimals ? String(format: "%.1f", value) : String(Int(value.rounded()))
+    }
     public func whole(_ c: Int) -> Int { Int(display(Double(c)).rounded()) }
     public func stored(_ value: Int) -> Int {
         self == .celsius ? value : Int(((Double(value) - 32) / 1.8).rounded())

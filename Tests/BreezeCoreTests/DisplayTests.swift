@@ -41,6 +41,13 @@ final class DisplayTests: XCTestCase {
 }
 
 extension DisplayTests {
+    func testReadingPrecision() {
+        XCTAssertEqual(Degrees.celsius.reading(41.5), "42")
+        XCTAssertEqual(Degrees.celsius.reading(41, decimals: true), "41.0")
+        XCTAssertEqual(Degrees.fahrenheit.reading(40.3), "105")
+        XCTAssertEqual(Degrees.fahrenheit.reading(40.3, decimals: true), "104.5")
+    }
+
     func testDelayedPlayback() throws {
         let origin = Date(timeIntervalSinceReferenceDate: 0)
         func sample(_ second: Double, _ temp: Double, _ rpm: Double?) -> DisplayFrame {

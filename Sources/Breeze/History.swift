@@ -25,6 +25,7 @@ struct History: View {
     let frames: [Frame]
     let minutes: Int
     let units: Degrees
+    let decimals: Bool
     @State private var hover: Double?
     var graph: Graph?
     var probe: Component?
@@ -117,7 +118,7 @@ struct History: View {
                         } else {
                             ForEach(Component.controlled) { c in
                                 if (probe == nil || probe == c), let value = f.levels[c] {
-                                    Text(c.rawValue + String(format: "  %.1f", units.display(value)) + units.rawValue)
+                                    Text(c.rawValue + "  " + units.reading(value, decimals: decimals) + units.rawValue)
                                 }
                             }
                         }

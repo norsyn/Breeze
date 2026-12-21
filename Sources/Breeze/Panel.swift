@@ -56,7 +56,7 @@ struct Panel: View {
     private var frame: Frame? { model.latest }
     private var peak: Component? { model.peak?.group }
     private func temperature(_ n: Double?) -> String {
-        n.map { String(format: "%.1f°", model.units.display($0)) } ?? "—"
+        n.map { model.units.reading($0, decimals: model.decimals) + "°" } ?? "—"
     }
     private func thresholds(_ component: Component) -> Curve {
         model.settings.curves[component] ?? component.suggestion
@@ -183,7 +183,7 @@ struct Panel: View {
                     }.buttonStyle(.plain).accessibilityValue(visible ? "Shown" : "Hidden")
                 }
             }
-            History(frames:history,minutes:model.minutes,units:model.units,graph:model.graph)
+            History(frames:history,minutes:model.minutes,units:model.units,decimals:model.decimals,graph:model.graph)
             HStack(spacing:3) {
                 ForEach(Component.controlled) { c in
                     Button {
@@ -199,7 +199,7 @@ struct Panel: View {
                     }.buttonStyle(.plain).help(solo == c ? "Show all temperatures" : "Show only \(c.rawValue)")
                 }
             }.padding(4).background(.secondary.opacity(0.13),in:RoundedRectangle(cornerRadius:12))
-            History(frames:history,minutes:model.minutes,units:model.units,probe:solo,curve:solo.map(thresholds))
+            History(frames:history,minutes:model.minutes,units:model.units,decimals:model.decimals,probe:solo,curve:solo.map(thresholds))
         }
     }
 
@@ -248,7 +248,7 @@ struct Panel: View {
                     .buttonStyle(.link).font(.callout).help("Restore \(selected.rawValue) suggestions")
             }
             playback { history in
-                History(frames:history,minutes:model.minutes,units:model.units,probe:selected,curve:curve)
+                History(frames:history,minutes:model.minutes,units:model.units,decimals:model.decimals,probe:selected,curve:curve)
             }
                 .frame(maxHeight:180)
             HStack {
@@ -313,6 +313,7 @@ struct Panel: View {
                     ForEach([1,5,10], id: \.self) { Text("\($0) min").tag($0) }
                 }
             }.pickerStyle(.segmented)
+            Toggle("Show one decimal place for temperatures", isOn: $model.decimals)
             Toggle(model.units == .celsius ? "Highlight temperature within 3°C of Full" : "Highlight temperature within 5.4°F of Full", isOn: $model.warn)
                 .disabled(model.display == .speed)
             Toggle("Launch at login", isOn: Binding(get: { model.login }, set: model.setLogin))

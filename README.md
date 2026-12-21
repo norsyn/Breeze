@@ -6,11 +6,13 @@ See which component is heating up, check both fan speeds and decide how quickly 
 
 **[Try the interactive demo](https://breezemac.app/)** — Switch to Full Blast, simulate a heavy workload or adjust cooling thresholds in your browser. No download required. The demo never touches your Mac’s fans.
 
-**0.4.1 beta · Build 7** · Built and tested on a 15-core M5 Pro MacBook Pro. [Build 6 test results](#what-we-measured-on-this-mac) · [Compatibility](#built-and-tested-on) · [Get started](#get-started)
+**0.4.2 beta · Build 8** · Built and tested on a 15-core M5 Pro MacBook Pro. [Build 6 test results](#what-we-measured-on-this-mac) · [Compatibility](#built-and-tested-on) · [Get started](#get-started)
 
 ## 01 · Fan speed and temperature
 
 Click the wind icon to open Breeze. Each gauge shows the measured RPM against that fan’s own maximum. Click a fan legend to hide its line, or hover over a chart to inspect a past reading while the gauges keep moving.
+
+Temperatures default to whole degrees. Enable **Show one decimal place for temperatures** in Settings for finer readings in Celsius or Fahrenheit. This only changes the display.
 
 Charts and hover labels show local clock time down to the second. The charts, fan gauges and Overview temperatures run two seconds behind, filling in the motion between readings. Normal monitoring still polls every two seconds. The menu bar, warnings and fan controls use the latest measurements. Reduce Motion switches the panel back to discrete updates.
 

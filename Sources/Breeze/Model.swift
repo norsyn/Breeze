@@ -43,6 +43,9 @@ final class Model: ObservableObject {
     @Published var minutes: Int {
         didSet { defaults?.set(minutes, forKey: "minutes") }
     }
+    @Published var decimals: Bool {
+        didSet { defaults?.set(decimals, forKey: "temperatureDecimals"); refresh?() }
+    }
     @Published var units: Degrees {
         didSet { defaults?.set(units.rawValue, forKey: "units"); refresh?() }
     }
@@ -73,7 +76,7 @@ final class Model: ObservableObject {
     var peak: Sensor? { sample?.hottest() }
     var title: String {
         guard sample != nil else { return error == nil ? "…" : "—" }
-        let temp = peak.map { "\(Int(units.display($0.value).rounded()))°" } ?? "—"
+        let temp = peak.map { "\(units.reading($0.value, decimals: decimals))°" } ?? "—"
         let rpm = sample?.fastest.map { String(Int($0.rounded())) } ?? "—"
         switch display {
         case .both: return "\(temp)  \(rpm)"
@@ -86,6 +89,7 @@ final class Model: ObservableObject {
         self.defaults = defaults
         let window = defaults?.integer(forKey: "minutes") ?? 0
         minutes = [1, 5, 10].contains(window) ? window : 5
+        decimals = defaults?.bool(forKey: "temperatureDecimals") ?? false
         units = defaults?.string(forKey: "units").flatMap(Degrees.init) ?? .celsius
         warn = defaults?.bool(forKey: "warn") ?? false
         graph = defaults?.string(forKey: "graph").flatMap(Graph.init) ?? .both
