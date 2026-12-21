@@ -32,13 +32,13 @@ Breeze takes the hottest probe in each group and compares it with that group’s
 
 ![Recorded M5 Pro workload at ten times speed showing both fans starting, accelerating and slowing to a stop](docs/adaptive.gif)
 
-*All four demos use [Build 6 readings](#what-we-measured-on-this-mac) from the same M5 Pro run. Overview and Cooling play at 4×, Adaptive at 10× and Settings at 1×. The demos replay those samples in the Build 7 interface. The chart clocks use an illustrative start time because the recording stores elapsed seconds. The pointer, captions and settings changes illustrate how to use Breeze. They did not change the recorded workload.*
+*All four demos use [Build 6 readings](#what-we-measured-on-this-mac) from the same M5 Pro run. Overview and Cooling play at 4×, Adaptive at 10× and Settings at 1×. The demos replay those samples in the Build 8 interface. The chart clocks use an illustrative start time because the recording stores elapsed seconds. The pointer, captions and settings changes illustrate how to use Breeze. They did not change the recorded workload.*
 
 ## 04 · Menu bar and fan response
 
 Show the hottest temperature, the fastest fan speed or both. Choose Celsius or Fahrenheit, see 1, 5 or 10 minutes of history and optionally launch Breeze at login. To respond quickly to spikes without hearing the fans slow down after every dip, keep **Ramp Up** short and increase **Ramp Down**.
 
-![Changing the menu bar display, switching temperature units and adjusting Ramp Down in Settings](docs/settings.gif)
+![Switching from whole degrees to tenths and back, changing menu bar readings and units, and adjusting Ramp Down in Settings](docs/settings.gif)
 
 ## Light and dark mode
 
