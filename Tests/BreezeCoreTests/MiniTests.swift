@@ -87,3 +87,50 @@ final class MiniTests: XCTestCase {
         XCTAssertNil(try target(1150, nil, 18))
     }
 }
+
+extension MiniTests {
+    private func gpuFrame(_ missing: Set<String>, manual: Bool = false) -> Snapshot {
+        let ids = (keys + " Tg0R Tg0S").split(separator: " ").map(String.init)
+        let readings = ids.filter { !missing.contains($0) }.compactMap { Sensor($0, 40) }
+        return Snapshot(time: Date(), sensors: readings,
+                        fans: [Fan(id: 0, actual: 1250, low: 1000, high: 4900, manual: manual)])
+    }
+
+    func testGPUInterruptionReleasesAndNeedsTwoFreshFrames() throws {
+        var coverage = Coverage(hardware: mini)
+        func decide(_ missing: Set<String>, _ t: Double, owned: Bool = false) throws -> Coverage.Decision {
+            try coverage.decision(gpuFrame(missing, manual: owned), owned: owned, previous: Date(),
+                                  thermal: .nominal, mode: .curves, now: t)
+        }
+        XCTAssertEqual(try decide([], 0), .ready)
+        XCTAssertEqual(try decide(["Tg1k","Tg1l"], 1, owned: true), .releaseToSystem)
+        XCTAssertEqual(try decide([], 3), .releaseToSystem)
+        XCTAssertEqual(try decide(["Tg1l"], 4), .releaseToSystem)
+        XCTAssertEqual(try decide([], 5), .releaseToSystem)
+        XCTAssertEqual(try decide([], 6), .ready)
+        XCTAssertEqual(try decide(["Tg1k"], 20), .releaseToSystem)
+        XCTAssertEqual(try decide(["Tg1l"], 29), .releaseToSystem)
+        XCTAssertThrowsError(try decide([], 30))
+    }
+
+    func testGPUInterruptionCannotMaskOtherFaults() throws {
+        var coverage = Coverage(hardware: mini)
+        func check(_ missing: Set<String>, _ mode: Mode = .curves, thermal: ProcessInfo.ThermalState = .nominal) throws {
+            _ = try coverage.decision(gpuFrame(missing), owned: false, previous: Date(),
+                                      thermal: thermal, mode: mode, now: 1)
+        }
+        for mode in [Mode.full,.test,.system] { XCTAssertThrowsError(try check(["Tg1k"], mode)) }
+        for id in ["TH0x","Tp2W","Tg04","Tg0R"] { XCTAssertThrowsError(try check(["Tg1k","Tg1l",id])) }
+        XCTAssertThrowsError(try check(["Tg1l"], thermal: .serious))
+        try check(["Tg1l"])
+        XCTAssertThrowsError(try check([], .full))
+    }
+
+    func testGPUWaitStatusRoundTrip() throws {
+        let update = Update(gpuFrame(["Tg1k"]), owned: false, regulator: Regulator(), demand: nil, waitingForGPU: true)
+        let received = try JSONDecoder().decode(Update.self, from: JSONEncoder().encode(update))
+        XCTAssertEqual(received.phase, .waiting)
+        XCTAssertEqual(received.phaseDetail, "macOS controls fan speed")
+        XCTAssertFalse(received.owned)
+    }
+}

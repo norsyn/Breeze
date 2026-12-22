@@ -5,7 +5,16 @@ public struct Coverage {
     private let hardware: Hardware
     public init(hardware: Hardware = .notebook) { self.hardware = hardware }
 
+    private var gapStart: Double?
+    private var goodSamples = 0
+    public enum Decision { case ready, releaseToSystem }
+
     public mutating func check(_ frame: Snapshot, owned: Bool, previous: Date, thermal: ProcessInfo.ThermalState) throws {
+        _ = try decision(frame, owned: owned, previous: previous, thermal: thermal, mode: .system, now: 0)
+    }
+
+    public mutating func decision(_ frame: Snapshot, owned: Bool, previous: Date, thermal: ProcessInfo.ThermalState,
+                                  mode: Mode, now: Double) throws -> Decision {
         guard abs(frame.time.timeIntervalSince(previous)) < 5 else { throw ControlFault("Sensor sample delayed") }
         guard thermal == .nominal || thermal == .fair else { throw ControlFault("Elevated thermal pressure") }
         guard hardware.matches(frame.fans, owned: owned) else {
@@ -23,17 +32,33 @@ public struct Coverage {
             let required: Set<String> = ["TH0x", "Tm0p", "Tm1p", "Tp0m", "Tp0q", "Tp0v", "Tp2Q", "Tp2T", "Tp2W", "Tg04", "Tg05",
                 "Tg0K", "Tg0L", "Tg0X", "Tg0Y", "Tg0j", "Tg0k", "Tg0y", "Tg0z",
                 "Tg1E", "Tg1F", "Tg1U", "Tg1V", "Tg1c", "Tg1d", "Tg1k", "Tg1l"]
-            guard required.isSubset(of: valid), valid.filter({ $0.hasPrefix("Tg") }).count >= 20 else {
-                let missing = required.subtracting(valid).sorted().joined(separator: " ")
-                throw ControlFault(missing.isEmpty ? "Too few GPU readings" : "Missing probes " + missing)
+            let missing = required.subtracting(valid)
+            guard valid.filter({ $0.hasPrefix("Tg") }).count >= 20 else {
+                throw ControlFault("Too few GPU readings")
             }
-            return
+            if !missing.isEmpty {
+                guard mode == .curves, missing.isSubset(of: ["Tg1k", "Tg1l"]) else {
+                    throw ControlFault("Missing probes " + missing.sorted().joined(separator: " "))
+                }
+                gapStart = gapStart ?? now
+                goodSamples = 0
+            }
+            if let start = gapStart {
+                guard mode == .curves, now >= start, now - start < 10 else {
+                    throw ControlFault("GPU readings did not stabilize")
+                }
+                if missing.isEmpty { goodSamples += 1 }
+                guard goodSamples >= 2 else { return .releaseToSystem }
+                gapStart = nil
+            }
+            return .ready
         }
         if baseline.isEmpty { baseline = valid }
         guard baseline.isSubset(of: valid), valid.contains("TH0x"), valid.contains("TB0T"),
               valid.contains("Tp00"), valid.contains("Tm00"), valid.contains("Tg0U") else {
             throw ControlFault("Incomplete sensor coverage")
         }
+        return .ready
     }
 }
 
@@ -84,12 +109,15 @@ public struct Update: Codable {
     public let driver: Component?
     public let demand: Double
     public let cooling: Bool
+    private let waitingForGPU: Bool?
     public enum Phase: String {
+        case waiting = "Checking GPU"
         case idle = "System Idle"
         case adaptive = "Adaptive Cooling"
         case cooldown = "Cooling Down"
     }
     public var phase: Phase {
+        if waitingForGPU == true { return .waiting }
         if !owned { return .idle }
         return cooling || driver == nil ? .cooldown : .adaptive
     }
@@ -97,13 +125,14 @@ public struct Update: Codable {
     public var phaseDetail: String {
         let percent = Int((demand * 100).rounded())
         switch phase {
-        case .idle: return "macOS controls fan speed"
+        case .idle, .waiting: return "macOS controls fan speed"
         case .adaptive: return "\(driver?.rawValue ?? "Breeze") · \(percent)% demand"
         case .cooldown: return percent == 0 ? "Returning to macOS" : "\(percent)% demand remaining"
         }
     }
 
-    public init(_ sample: Snapshot, owned: Bool, regulator: Regulator, demand: Double?) {
+    public init(_ sample: Snapshot, owned: Bool, regulator: Regulator, demand: Double?, waitingForGPU: Bool = false) {
+        self.waitingForGPU = waitingForGPU ? true : nil
         self.sample = sample
         self.owned = owned
         driver = regulator.driver

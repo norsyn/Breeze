@@ -73,7 +73,8 @@ func work(_ path: String, pid: pid_t, hardware: Hardware) throws {
         }
         var frame = reader.sample(includeOther: command.includeOther)
         let thermal = ProcessInfo.processInfo.thermalState
-        try coverage.check(frame, owned: owned, previous: lastSample, thermal: thermal)
+        let decision = try coverage.decision(frame, owned: owned, previous: lastSample, thermal: thermal,
+                                             mode: command.mode, now: now)
         lastSample = frame.time
         if owned {
             for fan in frame.fans {
@@ -97,6 +98,24 @@ func work(_ path: String, pid: pid_t, hardware: Hardware) throws {
                 }
                 if now - began > 6 && actual < (hardware == .mini ? 800 : 1000) { throw ControlFault("Fan stalled") }
             }
+        }
+        if decision == .releaseToSystem {
+            // Never regulate on incomplete data. Keep the watchdog armed until
+            // automatic mode is confirmed, then require fresh complete frames.
+            if owned {
+                guard restore(smc, hardware) else { throw ControlFault("Could not restore automatic mode") }
+                frame = reader.sample(includeOther: command.includeOther)
+                guard hardware.matches(frame.fans, owned: false) else {
+                    throw ControlFault("Automatic mode unconfirmed after GPU interruption")
+                }
+                owned = false
+            }
+            try beat(0)
+            prior = empty
+            regulator = Regulator()
+            try reply(fd, Update(frame.forDisplay(detailed: command.includeOther), owned: false,
+                                 regulator: regulator, demand: nil, waitingForGPU: true))
+            continue
         }
         let demand = try regulator.step(frame.temperatures, now: now, settings: command.settings, hardware: hardware)
         let fraction: Double?
