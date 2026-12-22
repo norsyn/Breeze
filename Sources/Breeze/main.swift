@@ -22,6 +22,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self?.model.usingHelper = false
             self?.tick()
         }
+        if CommandLine.arguments.contains("--validate-mini") {
+            guard Hardware.current == .mini else { exit(1) }
+            validateMini()
+            return
+        }
         if CommandLine.arguments.contains("--live-test") {
             control.completed = { ok, result in
                 print(result)
@@ -30,6 +35,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             control.choose(.test)
             return
         }
+        // Only the ordinary app can restore a mode. Tests never read or save it.
+        control.startup = model.startup
+        var firstSample = true
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let button = item.button!
         button.image = NSImage(systemSymbolName: "wind", accessibilityDescription: "Breeze")
@@ -42,6 +50,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.behavior = .transient
         model.refresh = { [weak self] in
             guard let self else { return }
+            if firstSample, let sample = self.model.sample {
+                firstSample = false
+                if !self.control.busy && !self.control.active,
+                   self.control.startup?.shouldResume(sample, now: Date(), thermal: ProcessInfo.processInfo.thermalState) == true {
+                    self.control.choose(.curves)
+                }
+            }
             let warning = self.model.warning
             let title = NSMutableAttributedString(string: " " + self.model.title)
             if warning != nil && self.model.display != .speed, let end = title.string.firstIndex(of: "°") {
@@ -59,6 +74,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         self.timer = timer
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(sleepSoon), name: NSWorkspace.willSleepNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(woke), name: NSWorkspace.didWakeNotification, object: nil)
+    }
+
+    // Attended diagnostic. Use the normal controller and transient settings.
+    private func validateMini() {
+        var settings = Settings()
+        settings.curves[.cpu]?.start = 40
+        control.settings = { settings }
+        var phase = 0
+        var began: TimeInterval?
+        var peak = 0.0
+        var passed = false
+        control.completed = { ok, message in
+            print(message)
+            exit(ok && passed ? 0 : 1)
+        }
+        control.receive = { [weak self] sample in
+            guard let self, let fan = sample.fans.first, let rpm = fan.actual else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            if began == nil { began = now }
+            let elapsed = now - (began ?? now)
+            print(sample.time, phase, fan.manual == true ? "manual" : "auto", rpm, sample.temperatures[.cpu] ?? -1)
+            fflush(stdout)
+            if fan.manual == true { peak = max(peak, rpm) }
+            // Switch after the current reply has finished updating the controller.
+            DispatchQueue.main.async {
+                guard self.control.active, !self.control.busy else { return }
+                switch phase {
+                case 0, 2:
+                    guard elapsed >= 12 else { return }
+                    passed = peak >= (phase == 0 ? 1100 : 4410)
+                    phase += 1
+                    self.control.choose(.system)
+                default:
+                    guard fan.manual == false else { self.control.stop("Automatic mode unconfirmed"); return }
+                    guard passed else { self.control.stop("Measured speed below test threshold"); return }
+                    if phase == 3 { self.control.stop(); return }
+                    phase = 2
+                    began = nil
+                    peak = 0
+                    passed = false
+                    self.control.choose(.full)
+                }
+            }
+        }
+        control.choose(.curves)
     }
 
     func applicationWillTerminate(_ notification: Notification) { control.stop() }
@@ -81,7 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     @objc func quit() { NSApp.terminate(nil) }
-    @objc func systemMode() { control.choose(.system) }
+    @objc func systemMode() { control.select(.system) }
 
     @objc func toggle() {
         if NSApp.currentEvent?.type == .rightMouseUp, let button = item.button {
@@ -129,7 +189,7 @@ if CommandLine.arguments.contains("--diagnostics") || CommandLine.arguments.cont
     let sample = try Monitor().sample(includeOther: true)
     print("Breeze", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "source")
     print("Model", modelID(), ProcessInfo.processInfo.operatingSystemVersionString)
-    print("Control model match", modelID() == "Mac17,13")
+    print("Control model match", Hardware.current != nil)
     for group in Component.allCases {
         print(group.rawValue, sample.sensors.filter { $0.group == group }.count, "probes")
     }

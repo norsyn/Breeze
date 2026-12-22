@@ -1,12 +1,16 @@
 import Foundation
 import BreezeCore
 
-func restore(_ smc: SMC) -> Bool {
+func restore(_ smc: SMC, _ hardware: Hardware) -> Bool {
+    if hardware == .mini {
+        return MiniMode.confirm(manual: false, read: { smc.readDouble(hardware.modeKey(0)) },
+                                pause: { usleep(50_000) }, release: { try? smc.setFan(0, target: nil) })
+    }
     for _ in 0..<6 {
-        for i in 0...1 where smc.readDouble("F\(i)md") != 0 {
+        for i in hardware.limits.indices where smc.readDouble(hardware.modeKey(i)) != 0 {
             try? smc.setFan(i, target: nil)
         }
-        if (0...1).allSatisfy({ smc.readDouble("F\($0)md") == 0 }) { return true }
+        if hardware.limits.indices.allSatisfy({ smc.readDouble(hardware.modeKey($0)) == 0 }) { return true }
         usleep(100_000)
     }
     return false
@@ -17,7 +21,7 @@ func beat(_ flag: UInt8) throws {
     guard write(STDOUT_FILENO, &value, 1) == 1 else { throw ControlFault("Watchdog disconnected") }
 }
 
-func work(_ path: String, pid: pid_t) throws {
+func work(_ path: String, pid: pid_t, hardware: Hardware) throws {
     let fd = try Channel.open(path, server: false)
     defer { close(fd) }
     guard Channel.peerPID(fd) == pid else { throw ControlFault("Unknown session") }
@@ -28,13 +32,15 @@ func work(_ path: String, pid: pid_t) throws {
     var regulator = Regulator()
     var handoff = Handoff()
     var blast = BlastTimer()
-    var prior = [0,0]
+    let empty = Array(repeating: 0, count: hardware.limits.count)
+    var prior = empty
+    var lagSince: Double?
     var testSince: Double?
-    var best = [0,0]
+    var best = empty
     var lastSample = Date()
-    var coverage = Coverage()
+    var coverage = Coverage(hardware: hardware)
     defer {
-        if owned && restore(smc) { try? beat(0) }
+        if owned && restore(smc, hardware) { try? beat(0) }
     }
     while true {
         guard Channel.ready(fd, ms: 4000) else { throw ControlFault("Heartbeat lost") }
@@ -51,14 +57,14 @@ func work(_ path: String, pid: pid_t) throws {
         if testSince != nil && command.mode != .test { throw ControlFault("Test interrupted") }
         let now = ProcessInfo.processInfo.systemUptime
         if blast.expired(command.mode, now: now) || command.mode == .system {
-            if owned && !restore(smc) { throw ControlFault("Could not restore automatic mode") }
+            if owned && !restore(smc, hardware) { throw ControlFault("Could not restore automatic mode") }
             owned = false
             try beat(0)
-            prior = [0,0]
+            prior = empty
             regulator = Regulator()
             // Idle approval cannot write. Require a fresh request to resume.
             let sample = reader.sample(includeOther: command.includeOther)
-            guard sample.fans.count == 2, sample.fans.allSatisfy({ $0.manual == false }) else {
+            guard hardware.matches(sample.fans, owned: false) else {
                 throw ControlFault("Automatic mode unconfirmed")
             }
             lastSample = sample.time
@@ -72,18 +78,27 @@ func work(_ path: String, pid: pid_t) throws {
         if owned {
             for fan in frame.fans {
                 let i = fan.id
-                guard smc.readDouble("F\(i)md") == 1,
+                guard smc.readDouble(hardware.modeKey(i)) == 1,
                       let target = smc.readDouble("F\(i)Tg"), let actual = fan.actual, let bounds = fan.limits,
                       (0...bounds.upperBound).contains(target) else { throw ControlFault("Invalid fan state") }
+                if hardware == .mini {
+                    guard actual <= bounds.upperBound * 1.05, abs(target - Double(prior[i])) <= 2 else {
+                        throw ControlFault("Unexpected Mac mini speed or target")
+                    }
+                    if actual < target * 0.8 {
+                        if let lagSince, now - lagSince > 10 { throw ControlFault("Fan did not reach target") }
+                        lagSince = lagSince ?? now
+                    } else { lagSince = nil }
+                }
                 if command.mode == .test {
                     guard now - began <= 17, actual <= bounds.upperBound * 1.05 else { throw ControlFault("Test limit exceeded") }
                 } else if abs(target - Double(prior[i])) > 2 {
                     throw ControlFault("Another controller changed fan \(i+1)")
                 }
-                if now - began > 6 && (fan.actual ?? 0) < 1000 { throw ControlFault("Fan stalled") }
+                if now - began > 6 && actual < (hardware == .mini ? 800 : 1000) { throw ControlFault("Fan stalled") }
             }
         }
-        let demand = try regulator.step(frame.temperatures, now: now, settings: command.settings)
+        let demand = try regulator.step(frame.temperatures, now: now, settings: command.settings, hardware: hardware)
         let fraction: Double?
         switch command.mode {
         case .system: return
@@ -97,8 +112,9 @@ func work(_ path: String, pid: pid_t) throws {
                 for f in frame.fans { best[f.id] = max(best[f.id], Int(f.actual ?? 0)) }
             }
             if elapsed >= 15 {
-                fputs("Measured peaks: \(best[0]) / \(best[1]) RPM. ", stderr)
-                guard best[0] >= 7560, best[1] >= 8164 else { throw ControlFault("Full speed not verified") }
+                let peaks = best.map(String.init).joined(separator: " / ")
+                fputs("Measured peaks: \(peaks) RPM. ", stderr)
+                guard hardware.verifiedPeaks(best) else { throw ControlFault("Full speed not verified") }
                 return
             }
             fraction = elapsed < 4 ? max(demand ?? 0, 0.25) : 1
@@ -110,6 +126,7 @@ func work(_ path: String, pid: pid_t) throws {
                 return max(actual, target)
             }
             handoff.begin(speeds, at: now)
+            lagSince = nil
             began = now
             owned = true
         }
@@ -120,14 +137,14 @@ func work(_ path: String, pid: pid_t) throws {
             for fan in frame.fans {
                 let target = targets[fan.id]
                 if prior[fan.id] != target {
-                    try smc.setFan(fan.id, target: target, timedProbe: command.mode == .test)
+                    try smc.setFan(fan.id, target: target, timedProbe: command.mode == .test && hardware == .notebook)
                     prior[fan.id] = target
                 }
             }
         } else {
             if owned {
-                guard restore(smc) else { throw ControlFault("Could not restore automatic mode") }
-                prior = [0,0]
+                guard restore(smc, hardware) else { throw ControlFault("Could not restore automatic mode") }
+                prior = empty
                 owned = false
             }
             try beat(0)
@@ -150,13 +167,14 @@ func reply(_ fd: Int32, _ update: Update) throws {
 }
 
 // Separate supervisor retains an SMC handle even if the worker crashes.
-func supervise(_ args: [String]) throws {
+func supervise(_ args: [String], hardware: Hardware) throws {
     let smc = try SMC()
     let lock = open("/private/var/run/io.github.norsyn.breeze.lock", O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
     guard lock >= 0, flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw ControlFault("Control session already in use") }
     defer { unlink("/private/var/run/io.github.norsyn.breeze.lock"); close(lock) }
-    guard smc.readDouble("FNum") == 2, smc.readDouble("F0md") == 0, smc.readDouble("F1md") == 0 else {
-        throw ControlFault("Both fans must start in automatic mode")
+    guard smc.readDouble("FNum") == Double(hardware.limits.count),
+          hardware.limits.indices.allSatisfy({ smc.readDouble(hardware.modeKey($0)) == 0 }) else {
+        throw ControlFault("Cooling must start in automatic mode")
     }
     let pipe = Pipe()
     let child = Process()
@@ -180,7 +198,7 @@ func supervise(_ args: [String]) throws {
         watchdog.heartbeat(b)
     }
     child.waitUntilExit()
-    try watchdog.recover { restore(smc) }
+    try watchdog.recover { restore(smc, hardware) }
     let detail = String(decoding: diagnostics.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     if timeout { throw ControlFault("Watchdog timeout. " + detail) }
     if child.terminationStatus != 0 {
@@ -193,10 +211,10 @@ func supervise(_ args: [String]) throws {
 signal(SIGPIPE, SIG_IGN)
 do {
     let args = CommandLine.arguments
-    guard geteuid() == 0, modelID() == "Mac17,13" else { throw ControlFault("Unsupported hardware or missing authorization") }
-    if args.count == 3 { try supervise(args) }
+    guard geteuid() == 0, let hardware = Hardware.current else { throw ControlFault("Unsupported hardware or missing authorization") }
+    if args.count == 3 { try supervise(args, hardware: hardware) }
     else if args.count == 4, args[1] == "worker", let pid = pid_t(args[3]), pid > 1 {
-        try work(args[2], pid: pid)
+        try work(args[2], pid: pid, hardware: hardware)
     } else { throw ControlFault("Invalid invocation") }
 } catch {
     fputs("\(error)\n", stderr)

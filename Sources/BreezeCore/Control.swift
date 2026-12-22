@@ -2,16 +2,33 @@ import Foundation
 
 public struct Coverage {
     private var baseline = Set<String>()
-    public init() {}
+    private let hardware: Hardware
+    public init(hardware: Hardware = .notebook) { self.hardware = hardware }
 
     public mutating func check(_ frame: Snapshot, owned: Bool, previous: Date, thermal: ProcessInfo.ThermalState) throws {
-        guard abs(frame.time.timeIntervalSince(previous)) < 5,
-              frame.fans.count == 2, frame.fans.allSatisfy({ $0.manual == owned && $0.actual != nil }),
-              frame.fans.map({ $0.limits }) == [2000.0...8400.0, 2000.0...9072.0],
-              frame.temperatures.count == 4, thermal == .nominal || thermal == .fair else {
-            throw ControlFault("Thermal state, fan mode or readings changed")
+        guard abs(frame.time.timeIntervalSince(previous)) < 5 else { throw ControlFault("Sensor sample delayed") }
+        guard thermal == .nominal || thermal == .fair else { throw ControlFault("Elevated thermal pressure") }
+        guard hardware.matches(frame.fans, owned: owned) else {
+            throw ControlFault("Unexpected fan count, range, mode or tachometer reading")
+        }
+        let groups = Set(frame.temperatures.keys)
+        guard groups == Set(hardware.components) else {
+            let missing = hardware.components.filter { !groups.contains($0) }.map(\.rawValue)
+            throw ControlFault(missing.isEmpty ? "Unexpected sensor group" : "Missing readings for " + missing.joined(separator: ", "))
         }
         let valid = Set(frame.sensors.filter { $0.group != .other }.map(\.id))
+        if hardware == .mini {
+            // The available CPU and GPU banks vary between samples. Require the persistent
+            // probes and use every additional valid probe for peak demand.
+            let required: Set<String> = ["TH0x", "Tm0p", "Tm1p", "Tp0m", "Tp0q", "Tp0v", "Tp2Q", "Tp2T", "Tp2W", "Tg04", "Tg05",
+                "Tg0K", "Tg0L", "Tg0X", "Tg0Y", "Tg0j", "Tg0k", "Tg0y", "Tg0z",
+                "Tg1E", "Tg1F", "Tg1U", "Tg1V", "Tg1c", "Tg1d", "Tg1k", "Tg1l"]
+            guard required.isSubset(of: valid), valid.filter({ $0.hasPrefix("Tg") }).count >= 20 else {
+                let missing = required.subtracting(valid).sorted().joined(separator: " ")
+                throw ControlFault(missing.isEmpty ? "Too few GPU readings" : "Missing probes " + missing)
+            }
+            return
+        }
         if baseline.isEmpty { baseline = valid }
         guard baseline.isSubset(of: valid), valid.contains("TH0x"), valid.contains("TB0T"),
               valid.contains("Tp00"), valid.contains("Tm00"), valid.contains("Tg0U") else {
@@ -32,7 +49,7 @@ public struct Handoff {
     }
     public mutating func targets(_ fans: [Fan], previous: [Int], demand: Double?, cool: Bool,
                                  now: Double) throws -> [Int]? {
-        guard let last, fans.count == 2, floor.count == 2, previous.count == 2 else {
+        guard let last, (1...2).contains(fans.count), floor.count == fans.count, previous.count == fans.count else {
             throw ControlFault("Missing takeover speed")
         }
         let change = min(1, max(0, now - last)) * 250
@@ -97,5 +114,28 @@ public struct BlastTimer {
         guard mode == .full else { began = nil; return false }
         if began == nil { began = now }
         return now - (began ?? now) >= 60
+    }
+}
+
+// The mini can still report the old mode after accepting a write. Require a
+// sustained acknowledgement, including when unwinding an interrupted takeover.
+public enum MiniMode {
+    public static func confirm(manual: Bool, read: () -> Double?, pause: () -> Void,
+                               release: () -> Void = {}) -> Bool {
+        let needed = manual ? 3 : 31
+        var consecutive = 0
+        if !manual { release() }
+        for attempt in 0..<48 {
+            let value = read()
+            if value == (manual ? 1 : 0) {
+                consecutive += 1
+                if consecutive == needed { return true }
+            } else {
+                consecutive = 0
+                if !manual && value == 1 && attempt % 4 == 3 { release() }
+            }
+            pause()
+        }
+        return false
     }
 }

@@ -89,14 +89,14 @@ public struct Regulator {
     public init() {}
 
     // Compare normalized demands first. A change in the winning component
-    // does not restart the cooldown. nil returns both fans to automatic.
-    public mutating func step(_ temperatures: [Component: Double], now: Double, settings: Settings) throws -> Double? {
+    // does not restart the cooldown. nil returns fan control to automatic.
+    public mutating func step(_ temperatures: [Component: Double], now: Double, settings: Settings, hardware: Hardware = .notebook) throws -> Double? {
         guard settings.valid else { throw ControlFault("Invalid curve") }
         let dt = now - (last ?? now)
         guard dt >= 0, dt < 5 else { throw ControlFault("Sampling interrupted") }
         var demand = -Double.infinity
         var cool = true
-        for c in Component.controlled {
+        for c in hardware.components {
             guard let t = temperatures[c], t.isFinite, t > 5, t < 130,
                   let curve = settings.curves[c] else { throw ControlFault("Missing \(c.rawValue) temperature") }
             if curve.demand(t) > demand { demand = curve.demand(t); driver = c }

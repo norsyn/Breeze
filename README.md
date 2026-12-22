@@ -2,11 +2,11 @@
 
 # Breeze
 
-See which component is heating up, check both fan speeds and decide how quickly your Mac cools down. Breeze starts in **System** mode so you can watch the readings while macOS runs the fans.
+See which component is heating up, check fan speed and decide how quickly your Mac cools down. Breeze first opens in **System** mode so you can watch the readings while macOS runs the fans.
 
 **[Try the interactive demo](https://breezemac.app/)** — Switch to Full Blast, simulate a heavy workload or adjust cooling thresholds in your browser. No download required. The demo never touches your Mac’s fans.
 
-**0.4.2 beta · Build 8** · Built and tested on a 15-core M5 Pro MacBook Pro. [Build 6 test results](#what-we-measured-on-this-mac) · [Compatibility](#built-and-tested-on) · [Get started](#get-started)
+**0.4.3 beta · Build 12** · Experimental single-fan support for the M4 Pro Mac mini. [Build 6 test results](#what-we-measured-on-this-mac) · [Compatibility](#built-and-tested-on) · [Get started](#get-started)
 
 ## 01 · Fan speed and temperature
 
@@ -18,7 +18,7 @@ Charts and hover labels show local clock time down to the second. The charts, fa
 
 ![Hiding and restoring Fan 2, then isolating CPU and GPU temperature history on Overview](docs/overview.gif)
 
-Click a temperature to see its **Start** and **Full** lines. Gray dots mark Start and red dashes mark Full. Click the same temperature again to compare all four components.
+Click a temperature to see its **Start** and **Full** lines. Gray dots mark Start and red dashes mark Full. Click the same temperature again to compare all components.
 
 ## 02 · Cooling thresholds
 
@@ -28,7 +28,7 @@ A battery and a CPU need different cooling settings. On **Cooling**, select a co
 
 ## 03 · Adaptive cooling
 
-Breeze takes the hottest probe in each group and compares it with that group’s thresholds. The component asking for the most cooling sets the pace for both fans. As temperatures fall, Breeze eases the fans down before handing control back to macOS.
+Breeze takes the hottest probe in each group and compares it with that group’s thresholds. The component asking for the most cooling sets the pace for each fan. As temperatures fall, Breeze eases the fans down before handing control back to macOS.
 
 ![Recorded M5 Pro workload at ten times speed showing both fans starting, accelerating and slowing to a stop](docs/adaptive.gif)
 
@@ -56,7 +56,17 @@ Show the hottest temperature, the fastest fan speed or both. Choose Celsius or F
 | Fan 2 | 2,000–9,072 RPM |
 | Readable temperatures | 63 CPU, 42 GPU, 1 SSD, 3 battery, 149 other |
 
-**Fan control is experimental and restricted to Mac17,13 with the exact fan ranges above.** Monitoring on other Macs is unverified. The macOS 14 deployment target does not establish hardware compatibility. Breeze uses an undocumented SMC interface that may change across macOS updates.
+### Mac mini · Build 12
+
+On the M4 Pro Mac mini (Mac16,11), Breeze expects one fan rated at 1,000–4,900 RPM. Overview shows a single gauge and chart. Adaptive uses CPU, GPU and SSD temperatures. There is no battery curve. A 50% request corresponds to 2,950 RPM before smoothing and takeover limits.
+
+Breeze checks the mini’s case-sensitive `F0Md` mode and `F0Tg` target. Only mode 0 permits takeover. Quit competing fan apps and verify automatic mode before testing. An unavailable mode, unexpected range or failed readback blocks or ends control. Breeze does not change firmware unlock settings. Build 9 could read a stale automatic mode immediately after a manual request. Build 10 waits for manual acknowledgement, explicitly requests automatic on recovery and requires a sustained automatic reading before disarming the watchdog.
+
+In an attended Build 10 check on Mac16,11, independent sampling measured 2,116 RPM in Adaptive with a temporary 40°C CPU Start. Full Blast requested 4,900 RPM, briefly reached 5,172 RPM and settled near 4,900 RPM. The independent monitor caught an overshoot above the helper’s 5% cutoff between helper samples. The cutoff remains in place. The fan returned to automatic after both phases. The runner reported a disconnect after the final automatic acknowledgement. Build 11 defers the next System poll to allow clean shutdown.
+
+For an attended mini check, quit other fan utilities and Breeze, then run `/Applications/Breeze.app/Contents/MacOS/Breeze --validate-mini`. The test uses temporary default curves with CPU Start at 40°C. It requests Adaptive for about 12 seconds, checks the return to automatic, then requests Full Blast for about 12 seconds and checks automatic again. A quiet machine may fail to reach 1,100 RPM during Adaptive. Full Blast requires 4,410 RPM. No thresholds are saved. Verify automatic mode independently afterward. Keep the test attended and stop workloads if the fan does not respond.
+
+**Control is experimental and limited to these two model identifiers and their exact fan ranges.** Monitoring on other Macs is unverified. The macOS 14 deployment target does not establish hardware compatibility. Breeze uses an undocumented SMC interface that may change across macOS updates.
 
 ### What we measured on this Mac
 
@@ -88,13 +98,21 @@ scripts/build.sh
 open "$TMPDIR/Breeze-build"
 ```
 
-Quit any existing copy. Drag Breeze.app into Applications and launch it from Finder or Spotlight. Look for the wind icon. It starts in **System**, including at login. Monitoring needs no administrator password. Open the gear for Settings or right-click the menu bar icon to quit.
+Quit any existing copy. Drag Breeze.app into Applications and launch it from Finder or Spotlight. Look for the wind icon. Monitoring needs no administrator password. Open the gear for Settings or right-click the menu bar icon to quit.
+
+### Launch at login and mode restoration
+
+In Settings, **Launch at login** registers Breeze for your macOS user account. **Remember System or Adaptive on launch** applies to both login and manual launches. It defaults on for Mac16,11 and off for Mac17,13. The MacBook Pro continues to start in System unless you opt in.
+
+Breeze stores the last explicit System choice or confirmed Adaptive selection in local preferences. Full Blast and timed tests are temporary. They never resume or replace the saved choice. To start in System next time, select System before quitting or turn off mode restoration.
+
+Adaptive requires fresh sensor and automatic fan readings, no competing controller and a new macOS authorization. If those checks fail or you cancel, cooling stays with macOS when already automatic. Breeze does not store credentials or install a permanent privileged helper.
 
 ## Who’s running the fans?
 
 - **System** gives macOS control. A fan can stop, idle or spin up below your Start temperatures. A zero means stopped. A dash means the reading is unavailable.
 - **Adaptive** compares each component with its own Start and Full values. The greatest demand wins. The status tells you which component is driving the fans, when Breeze is cooling down and when macOS is in charge. Changes to thresholds and timing apply live.
-- **Full Blast** requests both maxima for up to 60 seconds. Select Cancel or System to release early. The gauges show measured RPM, which can lag the target.
+- **Full Blast** requests the maximum speed for each fan for up to 60 seconds. Select Cancel or System to release early. The gauges show measured RPM, which can lag the target.
 - **Sensors** shows the probe keys with estimated names and a search field. Other probes appear here only and never drive cooling.
 
 Quit other fan utilities before enabling control. Approve the macOS prompt for the first control session. You can switch through System, Adaptive and Full Blast with that approval. System returns the fans to macOS while the helper stays available. To revoke access, select System and choose **End authorized session** in Settings. Quitting, sleep, a control fault or completing the separate 15-second test ends the session. Breeze never saves your password.
@@ -118,7 +136,7 @@ These defaults are experimental preferences, not manufacturer limits. Apple disc
 
 ## Recovery and privacy
 
-The worker checks sensor coverage, thermal pressure, both fan modes, speeds and target ranges. Missing required readings, serious thermal pressure, conflicting control or lost communication end the session. A separate supervisor attempts to restore both fans to automatic if the worker fails. No software can guarantee recovery after every interruption. **If automatic mode is unconfirmed, stop the workload and restart the Mac before continuing.** Use System for unattended operation.
+The worker checks sensor coverage, thermal pressure, each fan’s mode, speed and target range. Missing required readings, serious thermal pressure, conflicting control or lost communication end the session. A separate supervisor attempts to restore automatic control if the worker fails. No software can guarantee recovery after every interruption. **If automatic mode is unconfirmed, stop the workload and restart the Mac before continuing.** Use System for unattended operation.
 
 Breeze sends no telemetry and makes no network connections. Preferences stay in macOS user defaults. Only the optional launch-at-login setting registers the app at login. The control session uses a local socket under `/tmp`, a temporary hash-checked helper copy under `/private/var/tmp` and an exclusive lock under `/private/var/run`. Breeze checks the bundle signature and the helper’s build-time SHA-256 digest before prompting for access. The privileged launcher checks the copied helper again. These checks detect changes to the local build. Ad hoc signing does not establish publisher identity. There is no always-on daemon. Interrupted sessions can leave temporary files.
 
@@ -130,6 +148,6 @@ Questions or feedback? Email [hello@breezemac.app](mailto:hello@breezemac.app).
 
 ## Development and credit
 
-See [Contributing](CONTRIBUTING.md) for testing and compatibility reports. The optional **Test · 15s** in Settings runs a short attended hardware check. Expect loud fans. Verify both speeds and automatic mode afterward. Never run it in CI.
+See [Contributing](CONTRIBUTING.md) for testing and compatibility reports. The optional **Test · 15s** in Settings runs a short attended hardware check. Expect loud fans. Verify measured RPM and automatic mode afterward. Never run it in CI.
 
 Breeze is [MIT licensed](LICENSE). SMC access and sensor grouping are adapted from [FanCurve](https://github.com/GeneralWaffels/FanCurve/tree/c5b3a3a0802dfacf1e1f37b2a56262620205dc00/Sources/SMCKit) by Thijs De Clerck. The [original MIT notice](LICENSE-FanCurve) ships with the app.

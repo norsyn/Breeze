@@ -52,6 +52,10 @@ final class Model: ObservableObject {
     @Published var warn: Bool {
         didSet { defaults?.set(warn, forKey: "warn"); refresh?() }
     }
+    let startup: Startup?
+    @Published var rememberMode: Bool {
+        didSet { startup?.remember = rememberMode }
+    }
     @Published var login = SMAppService.mainApp.status == .enabled
     @Published var loginMessage = ""
     func setLogin(_ enabled: Bool) {
@@ -87,6 +91,8 @@ final class Model: ObservableObject {
 
     init(defaults: UserDefaults? = .standard) {
         self.defaults = defaults
+        startup = defaults.map { Startup(defaults: $0, hardware: Hardware.current) }
+        rememberMode = startup?.remember ?? false
         let window = defaults?.integer(forKey: "minutes") ?? 0
         minutes = [1, 5, 10].contains(window) ? window : 5
         decimals = defaults?.bool(forKey: "temperatureDecimals") ?? false

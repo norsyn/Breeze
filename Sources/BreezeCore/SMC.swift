@@ -133,24 +133,32 @@ public final class SMC {
     }
 }
 
-// The only writes allowed are the two M5 Pro mode and target keys.
+// The only writes allowed are the matching model’s fan mode and target keys.
 extension SMC {
     public func setFan(_ index: Int, target: Int?, timedProbe: Bool = false) throws {
-        guard geteuid() == 0, (0...1).contains(index) else { throw ControlFault("Helper authorization required") }
-        let mode = "F\(index)md"
+        guard geteuid() == 0, let hardware = Hardware.current, hardware.limits.indices.contains(index) else { throw ControlFault("Helper authorization required") }
+        let mode = hardware.modeKey(index)
         if let target {
             guard let low = readDouble("F\(index)Mn"), let high = readDouble("F\(index)Mx"),
-                  low >= 2000, high <= 9072, Double(target) >= low, Double(target) <= high else {
+                  readDouble("FNum") == Double(hardware.limits.count),
+                  low == hardware.limits[index].lowerBound, high == hardware.limits[index].upperBound,
+                  hardware.limits[index].contains(Double(target)) else {
                 throw ControlFault("RPM outside fan range")
             }
-            if readDouble(mode) != 1 { try send(mode, "ui8 ", [1]) }
+            guard let state = readDouble(mode), state == 0 || state == 1 else { throw ControlFault("Unknown fan mode") }
+            if state == 0 {
+                try send(mode, "ui8 ", [1])
+                if hardware == .mini && !MiniMode.confirm(manual: true, read: { self.readDouble(mode) }, pause: { usleep(50_000) }) {
+                    throw ControlFault("Manual mode did not settle")
+                }
+            }
             guard readDouble(mode) == 1 else { throw ControlFault("Manual mode refused") }
             let bytes = withUnsafeBytes(of: Float(target).bitPattern.littleEndian) { Array($0) }
             try send("F\(index)Tg", "flt ", bytes)
             // The timed probe checks real tachometers over its bounded run.
             // For continuous operation give the SMC a short settling window.
             if !timedProbe {
-                for _ in 0..<20 {
+                for _ in 0..<(hardware == .mini ? 40 : 20) {
                     if let result = readDouble("F\(index)Tg"), abs(result - Double(target)) <= 2 { return }
                     usleep(25_000)
                 }

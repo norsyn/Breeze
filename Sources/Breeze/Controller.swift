@@ -42,10 +42,16 @@ final class Controller: ObservableObject {
 
     private static func isController(_ app: NSRunningApplication) -> Bool {
         ["com.crystalidea.macsfancontrol", "com.macstadium.fancurve"].contains(app.bundleIdentifier ?? "")
-            || ["FanCurve","Macs Fan Control","TG Pro"].contains(app.localizedName ?? "")
+            || ["FanCurve","Macs Fan Control","TG Pro","MacPulse"].contains(app.localizedName ?? "")
     }
 
     static var conflict: Bool { NSWorkspace.shared.runningApplications.contains(where: isController) }
+
+    var startup: Startup?
+    func select(_ mode: Mode) {
+        if mode == .system { startup?.record(.system) }
+        choose(mode)
+    }
 
     func choose(_ new: Mode) {
         if new == .system {
@@ -69,7 +75,7 @@ final class Controller: ObservableObject {
         if mode != new { deadline = Date.distantFuture }
         mode = new
         if active {
-            status = "Checking fans…"
+            status = "Checking fan speed…"
             sent = .distantPast
             pulse()
             return
@@ -96,9 +102,9 @@ final class Controller: ObservableObject {
 
     private func authorize() throws {
         let path = "/Applications/Breeze.app/Contents/Helpers/BreezeHelper"
-        guard Bundle.main.bundlePath == "/Applications/Breeze.app", modelID() == "Mac17,13",
+        guard Bundle.main.bundlePath == "/Applications/Breeze.app", Hardware.current != nil,
               let data = FileManager.default.contents(atPath: path) else {
-            throw ControlFault("Control requires the installed M5 Pro app.")
+            throw ControlFault("Control requires an installed app on supported hardware.")
         }
         let hash = try Self.verifiedHelper(data)
         socketPath = "/tmp/breeze-" + UUID().uuidString
@@ -121,7 +127,7 @@ final class Controller: ObservableObject {
         let task = Process()
         let pipe = Pipe()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        task.arguments = ["-e", "on run argv", "-e", "do shell script (item 1 of argv) with prompt \"Breeze needs temporary permission to control both fans.\" with administrator privileges", "-e", "end run", script]
+        task.arguments = ["-e", "on run argv", "-e", "do shell script (item 1 of argv) with prompt \"Breeze needs temporary permission to control fan speed.\" with administrator privileges", "-e", "end run", script]
         task.standardOutput = pipe
         task.standardError = pipe
         task.terminationHandler = { [weak self] task in
@@ -165,7 +171,7 @@ final class Controller: ObservableObject {
             var one: Int32 = 1
             _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
             _ = fcntl(fd, F_SETFL, O_NONBLOCK)
-            status = "Checking fans…"
+            status = "Checking fan speed…"
         }
         if let start = pending {
             guard now.timeIntervalSince(start) <= 3 else { stop("Helper timeout."); return }
@@ -181,7 +187,11 @@ final class Controller: ObservableObject {
                 if requested == mode {
                     if busy { busy = false }
                     switch mode {
-                    case .system: status = "macOS manages the fans · access ready"
+                    case .system:
+                        status = "macOS manages cooling · access ready"
+                        // A slow handoff can consume the entire polling interval.
+                        // Let the caller close the session before another request.
+                        if Hardware.current == .mini { return }
                     case .full, .test:
                         if mode == .full && (!update.owned || now >= deadline) {
                             choose(.system)
@@ -190,8 +200,9 @@ final class Controller: ObservableObject {
                         let remaining = max(0, Int(ceil(deadline.timeIntervalSince(now))))
                         status = "\(mode == .test ? "Test" : "Full Blast") · back to macOS in \(remaining)s"
                     case .curves:
+                        startup?.record(.curves)
                         let percent = Int((update.demand * 100).rounded())
-                        if !update.owned { status = "Below Start · macOS manages both fans" }
+                        if !update.owned { status = "Below Start · macOS manages cooling" }
                         else if update.cooling || update.driver == nil {
                             status = "Cooling down · \(percent)% demand · Breeze"
                         } else {

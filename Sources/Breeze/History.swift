@@ -57,7 +57,7 @@ struct History: View {
                 let low = curve.map { Double($0.start) == tick } ?? false
                 let color: Color = full ? .red : low ? Color.primary.opacity(0.62) : .secondary.opacity(0.2)
                 line(CGPoint(x:34,y:py), CGPoint(x:w+34,y:py), color, full ? [5,4] : low ? [1,4] : [], full || low ? 1.6 : 1)
-                let label = graph == nil ? "\(units.whole(Int(tick)))°" : tick == 0 ? "0" : "\(Int(tick/1000))k"
+                let label = graph == nil ? "\(units.whole(Int(tick)))°" : tick == 0 ? "0" : "\((tick / 1000).formatted())k"
                 ctx.draw(Text(label).font(.system(size:11)).foregroundColor(full ? .red : .secondary), at: CGPoint(x:28,y:py), anchor:.trailing)
             }
             for i in 0...4 {
@@ -110,7 +110,7 @@ struct History: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(clockLabel.string(from: f.time)).monospacedDigit().foregroundStyle(.secondary)
                         if let graph {
-                            ForEach(0..<2, id: \.self) { i in
+                            ForEach(f.speeds.indices, id: \.self) { i in
                                 if graph != (i == 0 ? .second : .first), let value = f.speed(i) {
                                     Text("Fan \(i + 1)  \(Int(value.rounded())) RPM")
                                 }
@@ -132,6 +132,7 @@ struct History: View {
     }
 
     private func axis() -> (min:Double,max:Double,ticks:[Double]) {
+        if graph != nil && Hardware.current == .mini { return (0,5000,[0,2500,5000]) }
         if graph != nil { return (0,10000,[0,5000,10000]) }
         if let curve, let probe {
             let a = Double(curve.start), b = Double(curve.full)

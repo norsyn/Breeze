@@ -87,7 +87,14 @@ public final class Monitor {
         let values = (includeOther ? keys : classified).compactMap { Sensor($0, smc.readDouble($0)) }
         let fans = (0..<count).map { i in
             let cached = !recheckLimits && ranges.count == count ? ranges[i] : nil
-            return Fan(id: i, actual: smc.readDouble("F\(i)Ac"), low: cached?.lowerBound ?? smc.readDouble("F\(i)Mn"), high: cached?.upperBound ?? smc.readDouble("F\(i)Mx"), manual: smc.readDouble("F\(i)md").map { $0 != 0 })
+            let mode = smc.readDouble(Hardware.current?.modeKey(i) ?? "F\(i)md")
+            let manual: Bool? = mode.flatMap { value in
+                if Hardware.current == .mini && value != 0 && value != 1 { return nil }
+                return value != 0
+            }
+            return Fan(id: i, actual: smc.readDouble("F\(i)Ac"),
+                       low: cached?.lowerBound ?? smc.readDouble("F\(i)Mn"),
+                       high: cached?.upperBound ?? smc.readDouble("F\(i)Mx"), manual: manual)
         }
         if !recheckLimits && ranges.count != count { ranges = fans.compactMap(\.limits) }
         return Snapshot(time: Date(), sensors: values, fans: fans)

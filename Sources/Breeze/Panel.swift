@@ -30,7 +30,7 @@ private struct Dial: View {
                     }
                 }
                 VStack(spacing: 1) {
-                    Text("Fan \(fan.id+1)").font(.callout.weight(.medium)).foregroundStyle(color(fan.id))
+                    Text(Hardware.current == .mini ? "Mac mini" : "Fan \(fan.id+1)").font(.callout.weight(.medium)).foregroundStyle(color(fan.id))
                     Text(rpm(measured)).monospacedDigit().font(.system(size: 24, weight: .semibold, design: .rounded))
                     Text("RPM").font(.caption2).foregroundStyle(.secondary)
                 }.offset(y: 14)
@@ -51,7 +51,7 @@ struct Panel: View {
     @State private var query = ""
     private var fans: [Fan] { model.sample?.fans ?? [] }
     private var sensors: [Sensor] { model.sample?.sensors ?? [] }
-    private var auto: Bool { fans.count == 2 && fans.allSatisfy { $0.manual == false } }
+    private var auto: Bool { Hardware.current?.matches(fans, owned: false) == true }
 
     private var frame: Frame? { model.latest }
     private var peak: Component? { model.peak?.group }
@@ -80,7 +80,8 @@ struct Panel: View {
     }
 
     private var blast: Bool { control.active && control.mode == .full }
-    private let supported = modelID() == "Mac17,13"
+    private let supported = Hardware.current != nil
+    private let components = Hardware.current?.components ?? Component.controlled
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -98,7 +99,7 @@ struct Panel: View {
             HStack {
                 ForEach([Mode.system, .curves, .full], id: \.self) { mode in
                     Button {
-                        control.choose(mode)
+                        control.select(mode)
                     } label: {
                         Label(mode == .curves ? "Adaptive" : mode == .full ? "Full Blast" : mode.rawValue,
                               systemImage: mode == .system ? "apple.logo" : mode == .curves ? "chart.xyaxis.line" : "fan.fill")
@@ -110,9 +111,9 @@ struct Panel: View {
                     .disabled(mode != .system && (!supported || control.busy || control.mode == .test || (!control.active && !auto)))
                 }
             }
-            let state = !supported ? "Monitoring only · control requires Mac17,13" :
-                (control.mode == .system && !auto && model.sample != nil && !control.busy ? "Automatic mode unconfirmed · check other fan apps" :
-                (control.status.isEmpty ? "macOS manages the fans · Full Blast lasts 60s" : control.status))
+            let state = !supported ? "Monitoring only · unsupported hardware" :
+                (control.mode == .system && !auto && model.sample != nil && !control.busy ? "Automatic mode unconfirmed · check other fan apps or restart" :
+                (control.status.isEmpty ? "macOS manages cooling · Full Blast lasts 60s" : control.status))
             HStack(spacing: 10) {
                 Text(state).foregroundStyle(.secondary).lineLimit(2).help(state)
                 if blast || control.mode == .test {
@@ -173,7 +174,7 @@ struct Panel: View {
             HStack(spacing:14) {
                 Text("Fan speed").font(.headline)
                 Spacer()
-                ForEach(0..<2,id:\.self) { i in
+                ForEach(0..<(fans.count == 2 ? 2 : 0),id:\.self) { i in
                     let visible = model.graph == .both || model.graph == (i == 0 ? .first : .second)
                     Button {
                         model.graph = model.graph == .both ? (i == 0 ? .second : .first) : .both
@@ -183,9 +184,9 @@ struct Panel: View {
                     }.buttonStyle(.plain).accessibilityValue(visible ? "Shown" : "Hidden")
                 }
             }
-            History(frames:history,minutes:model.minutes,units:model.units,decimals:model.decimals,graph:model.graph)
+            History(frames:history,minutes:model.minutes,units:model.units,decimals:model.decimals,graph: fans.count == 1 ? .first : model.graph)
             HStack(spacing:3) {
-                ForEach(Component.controlled) { c in
+                ForEach(components) { c in
                     Button {
                         selected = c
                         solo = solo == c ? nil : c
@@ -231,7 +232,7 @@ struct Panel: View {
                     Text("Start \(model.units.rawValue)")
                     Text("Full \(model.units.rawValue)")
                 }.font(.callout).foregroundStyle(.secondary)
-                ForEach(Component.controlled) { c in
+                ForEach(components) { c in
                     GridRow {
                         probeButton(c)
                         reading(c).fontWeight(.medium)
@@ -290,7 +291,7 @@ struct Panel: View {
     }
 
     private var preferences: some View {
-        VStack(alignment:.leading,spacing:12) {
+        VStack(alignment:.leading,spacing:8) {
             HStack {
                 Text("Settings").font(.title3.bold())
                 Spacer()
@@ -312,11 +313,15 @@ struct Panel: View {
                 Picker("History", selection: $model.minutes) {
                     ForEach([1,5,10], id: \.self) { Text("\($0) min").tag($0) }
                 }
-            }.pickerStyle(.segmented)
+            }.pickerStyle(.segmented).controlSize(.small)
             Toggle("Show one decimal place for temperatures", isOn: $model.decimals)
             Toggle(model.units == .celsius ? "Highlight temperature within 3°C of Full" : "Highlight temperature within 5.4°F of Full", isOn: $model.warn)
                 .disabled(model.display == .speed)
             Toggle("Launch at login", isOn: Binding(get: { model.login }, set: model.setLogin))
+            if supported {
+                Toggle("Remember System or Adaptive on launch", isOn: $model.rememberMode)
+                    .help("Adaptive requires macOS approval. Full Blast and tests never resume.")
+            }
             if !model.loginMessage.isEmpty { Text(model.loginMessage).font(.caption).lineLimit(2) }
             Divider()
             HStack {
@@ -347,7 +352,7 @@ struct Panel: View {
             HStack {
                 Button("Test · 15s") { control.choose(.test) }
                     .disabled(!supported || control.mode != .system || !auto || control.busy)
-                    .help("Run both fans including full blast, then return to macOS")
+                    .help("Test fan speed up to full blast, then return to macOS")
                 Spacer()
                 Button("Quit Breeze") { NSApp.terminate(nil) }.keyboardShortcut("q")
             }
@@ -365,7 +370,7 @@ struct Panel: View {
                     Text("Now")
                     Text("Peak")
                 }.font(.callout).foregroundStyle(.secondary)
-                ForEach(Component.controlled) { c in
+                ForEach(components) { c in
                     let series = history.compactMap { $0.levels[c] }
                     GridRow {
                         probeButton(c)
@@ -382,7 +387,7 @@ struct Panel: View {
                 Text("\(sensors.count) probes").foregroundStyle(.secondary)
             }
             Picker("Sensor group", selection: $group) {
-                ForEach(Component.allCases) { g in Text(g.rawValue).tag(g) }
+                ForEach(components + [.other]) { g in Text(g.rawValue).tag(g) }
             }.pickerStyle(.segmented).labelsHidden()
             TextField("Filter by name or key", text: $query).textFieldStyle(.roundedBorder)
             ScrollView {
