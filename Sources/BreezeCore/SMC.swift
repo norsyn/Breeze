@@ -148,7 +148,7 @@ extension SMC {
             guard let state = readDouble(mode), state == 0 || state == 1 else { throw ControlFault("Unknown fan mode") }
             if state == 0 {
                 try send(mode, "ui8 ", [1])
-                if hardware == .mini && !MiniMode.confirm(manual: true, read: { self.readDouble(mode) }, pause: { usleep(50_000) }) {
+                if hardware == .mini && !MiniMode.confirm(manual: true, read: { self.readDouble(mode) }, pause: { MiniMode.wait(milliseconds: 50) }) {
                     throw ControlFault("Manual mode did not settle")
                 }
             }
@@ -160,7 +160,7 @@ extension SMC {
             if !timedProbe {
                 for _ in 0..<(hardware == .mini ? 40 : 20) {
                     if let result = readDouble("F\(index)Tg"), abs(result - Double(target)) <= 2 { return }
-                    usleep(25_000)
+                    if hardware == .mini { MiniMode.wait(milliseconds: 25) } else { usleep(25_000) }
                 }
                 throw ControlFault("Fan \(index + 1) refused its target")
             }

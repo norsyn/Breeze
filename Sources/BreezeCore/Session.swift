@@ -25,7 +25,7 @@ public func modelID() -> String {
 }
 
 // A short-lived local connection. Verify both peer identities before any
-// control packets are exchanged. No network listeners or persistent service.
+// control packets are exchanged. No network listeners.
 public enum Channel {
     public static func open(_ path: String, server: Bool) throws -> Int32 {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)

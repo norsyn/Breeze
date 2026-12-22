@@ -4,7 +4,7 @@ import BreezeCore
 func restore(_ smc: SMC, _ hardware: Hardware) -> Bool {
     if hardware == .mini {
         return MiniMode.confirm(manual: false, read: { smc.readDouble(hardware.modeKey(0)) },
-                                pause: { usleep(50_000) }, release: { try? smc.setFan(0, target: nil) })
+                                pause: { MiniMode.wait(milliseconds: 50) }, release: { try? smc.setFan(0, target: nil) })
     }
     for _ in 0..<6 {
         for i in hardware.limits.indices where smc.readDouble(hardware.modeKey(i)) != 0 {
@@ -71,7 +71,7 @@ func work(_ path: String, pid: pid_t, hardware: Hardware) throws {
             try reply(fd, Update(sample.forDisplay(detailed: command.includeOther), owned: false, regulator: regulator, demand: nil))
             continue
         }
-        let frame = reader.sample(includeOther: command.includeOther)
+        var frame = reader.sample(includeOther: command.includeOther)
         let thermal = ProcessInfo.processInfo.thermalState
         try coverage.check(frame, owned: owned, previous: lastSample, thermal: thermal)
         lastSample = frame.time
@@ -146,6 +146,14 @@ func work(_ path: String, pid: pid_t, hardware: Hardware) throws {
                 guard restore(smc, hardware) else { throw ControlFault("Could not restore automatic mode") }
                 prior = empty
                 owned = false
+                // The pre-release frame still reports manual. Publish only
+                // fresh telemetry once automatic mode has been confirmed.
+                if hardware == .mini {
+                    frame = reader.sample(includeOther: command.includeOther)
+                    guard hardware.matches(frame.fans, owned: false) else {
+                        throw ControlFault("Automatic mode unconfirmed after cooldown")
+                    }
+                }
             }
             try beat(0)
         }
@@ -212,7 +220,8 @@ signal(SIGPIPE, SIG_IGN)
 do {
     let args = CommandLine.arguments
     guard geteuid() == 0, let hardware = Hardware.current else { throw ControlFault("Unsupported hardware or missing authorization") }
-    if args.count == 3 { try supervise(args, hardware: hardware) }
+    if args.count == 4, args[1] == "serve" { try serve(owner: args[2], hash: args[3]) }
+    else if args.count == 3 { try supervise(args, hardware: hardware) }
     else if args.count == 4, args[1] == "worker", let pid = pid_t(args[3]), pid > 1 {
         try work(args[2], pid: pid, hardware: hardware)
     } else { throw ControlFault("Invalid invocation") }

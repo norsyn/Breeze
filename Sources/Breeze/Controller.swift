@@ -3,14 +3,35 @@ import CryptoKit
 import Security
 import BreezeCore
 
-// Sessions require interactive macOS authorization. Only an exact, verified
-// copy of the bundled helper executes in a fresh root-owned directory.
+// Both authorization paths use the same session, supervisor and safety checks.
 final class Controller: ObservableObject {
     @Published private(set) var mode = Mode.system
     @Published private(set) var status = ""
+    @Published private(set) var phase: Update.Phase?
     @Published private(set) var busy = false
     @Published private(set) var active = false
+    @Published private(set) var automaticAccess = AutomaticAccess.installed
+    @Published private(set) var configuring = false
+    private var service: NSXPCConnection?
     private var socketPath = ""
+
+    func setAutomaticAccess(_ enabled: Bool) {
+        guard !busy, !active, !configuring, enabled != automaticAccess else { return }
+        configuring = true
+        status = "Waiting for macOS approval…"
+        do {
+            try AutomaticAccess.configure(enabled) { [weak self] error in
+                guard let self else { return }
+                self.configuring = false
+                self.automaticAccess = AutomaticAccess.installed
+                self.status = error ?? (enabled ? "Automatic access enabled · select Adaptive to use it" : "Automatic access removed")
+            }
+        } catch {
+            configuring = false
+            status = String(describing: error)
+        }
+    }
+
     private var listener: Int32 = -1
     private var client: Int32 = -1
     private var pending: Date?
@@ -54,6 +75,7 @@ final class Controller: ObservableObject {
     }
 
     func choose(_ new: Mode) {
+        guard !configuring else { return }
         if new == .system {
             if active && mode == .system { return }
             if !active || mode == .test { stop(); return }
@@ -72,7 +94,7 @@ final class Controller: ObservableObject {
             return
         }
         if active && mode == new { return }
-        if mode != new { deadline = Date.distantFuture }
+        if mode != new { deadline = Date.distantFuture; phase = nil }
         mode = new
         if active {
             status = "Checking fan speed…"
@@ -107,10 +129,17 @@ final class Controller: ObservableObject {
             throw ControlFault("Control requires an installed app on supported hardware.")
         }
         let hash = try Self.verifiedHelper(data)
-        socketPath = "/tmp/breeze-" + UUID().uuidString
+        let identifier = UUID().uuidString
+        guard let endpoint = FanService.sessionPath(identifier) else { throw ControlFault("Invalid session") }
+        socketPath = endpoint
         listener = try Channel.open(socketPath, server: true)
         guard chmod(socketPath, 0o600) == 0 else { throw ControlFault("Cannot protect the control socket") }
         _ = fcntl(listener, F_SETFL, O_NONBLOCK)
+        stopReason = ""
+        if automaticAccess && startup != nil {
+            try connectService(identifier)
+            return
+        }
         // There are no user-entered strings in this command. Preserve output
         // on both success and failure so an interrupted test can be diagnosed.
         let script = """
@@ -135,18 +164,56 @@ final class Controller: ObservableObject {
             let output = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             DispatchQueue.main.async {
                 guard let self else { return }
-                let ok = task.terminationStatus == 0 && self.connected && self.stopReason.isEmpty && output.contains("Automatic mode restored")
-                let result = self.stopReason.isEmpty ? output : self.stopReason + " " + output
-                self.cleanup()
-                self.status = result.isEmpty ? "Session ended" : result.contains("(-128)") ? "Authorization canceled." : String(result.prefix(220))
-                self.completed?(ok, result)
+                self.finish(task.terminationStatus == 0, output)
             }
         }
-        stopReason = ""
-        busy = true
-        status = "Waiting for macOS approval…"
         try task.run()
         process = task
+        startPolling("Waiting for macOS approval…")
+    }
+
+    private func connectService(_ identifier: String) throws {
+        let hash = try AutomaticAccess.identity(AutomaticAccess.helper)
+        guard let requirement = FanService.requirement(hash),
+              try AutomaticAccess.identity(FanService.executable) == hash else {
+            throw ControlFault("Service changed. Remove and re-enable automatic access.")
+        }
+        let connection = NSXPCConnection(machServiceName: FanService.label, options: .privileged)
+        connection.setCodeSigningRequirement(requirement)
+        connection.remoteObjectInterface = NSXPCInterface(with: FanSession.self)
+        let complete: (Bool, String) -> Void = { [weak self, weak connection] ok, output in
+            DispatchQueue.main.async {
+                guard let self, let connection, self.service === connection else { return }
+                self.finish(ok, output.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+        }
+        let failed = { complete(false, "Automatic service unavailable. Check Login Items or re-enable access.") }
+        connection.interruptionHandler = failed
+        connection.invalidationHandler = failed
+        service = connection
+        connection.resume()
+        guard let remote = connection.remoteObjectProxyWithErrorHandler({ _ in failed() }) as? FanSession else {
+            throw ControlFault("Cannot contact fan service")
+        }
+        startPolling("Connecting to fan service…")
+        remote.begin(identifier, reply: complete)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self, weak connection] in
+            guard let self, let connection, self.service === connection, self.client < 0, !self.connected else { return }
+            failed()
+        }
+    }
+
+    private func finish(_ success: Bool, _ output: String) {
+        let ok = success && connected && stopReason.isEmpty && output.contains("Automatic mode restored")
+        let result = stopReason.isEmpty ? output : stopReason + " " + output
+        cleanup()
+        status = result.isEmpty ? "Session ended" : result.contains("(-128)") ? "Authorization canceled." : String(result.prefix(220))
+        completed?(ok, result)
+    }
+
+    private func startPolling(_ message: String) {
+        busy = true
+        status = message
         clock = Date()
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.pulse() }
         RunLoop.main.add(timer, forMode: .common)
@@ -201,13 +268,8 @@ final class Controller: ObservableObject {
                         status = "\(mode == .test ? "Test" : "Full Blast") · back to macOS in \(remaining)s"
                     case .curves:
                         startup?.record(.curves)
-                        let percent = Int((update.demand * 100).rounded())
-                        if !update.owned { status = "Below Start · macOS manages cooling" }
-                        else if update.cooling || update.driver == nil {
-                            status = "Cooling down · \(percent)% demand · Breeze"
-                        } else {
-                            status = "\(update.driver?.rawValue ?? "Adaptive") · \(percent)% demand · Breeze"
-                        }
+                        if phase != update.phase { phase = update.phase }
+                        status = update.phaseDetail
                     }
                 }
             } catch { stop("Invalid helper reply."); return }
@@ -227,7 +289,7 @@ final class Controller: ObservableObject {
     }
 
     func stop(_ reason: String = "") {
-        guard process != nil else { return }
+        guard process != nil || service != nil else { return }
         if !reason.isEmpty { stopReason = reason }
         if client < 0 && process?.isRunning == true { process?.terminate() }
         busy = true
@@ -249,7 +311,10 @@ final class Controller: ObservableObject {
     private func cleanup() {
         disconnect()
         process = nil
+        service?.invalidate()
+        service = nil
         connected = false
+        phase = nil
         active = false
         busy = false
         mode = .system

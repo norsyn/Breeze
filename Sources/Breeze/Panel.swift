@@ -10,6 +10,12 @@ private struct Dial: View {
     let blasting: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var glow = false
+    @State private var showingMinimum = false
+    private var miniRange: ClosedRange<Double>? {
+        guard Hardware.current == .mini, fan.id == 0,
+              fan.limits == Hardware.mini.limits.first else { return nil }
+        return fan.limits
+    }
     var body: some View {
         let top = fan.limits?.upperBound
         let fraction = min(1, (measured ?? 0) / (top ?? 1))
@@ -23,6 +29,13 @@ private struct Dial: View {
                             .stroke(color(fan.id), style: stroke)
                             .shadow(color: color(fan.id).opacity(glow ? 0.55 : 0), radius: glow ? 6 : 0)
                     }
+                    if let range = miniRange {
+                        Capsule().fill(.primary)
+                            .frame(width: 17, height: 2.5)
+                            .offset(x: 57)
+                            .rotationEffect(.degrees(230 * range.lowerBound / range.upperBound))
+                            .accessibilityHidden(true)
+                    }
                 }.frame(width: 114, height: 114).rotationEffect(.degrees(155)).offset(y: 16)
                 .onChange(of: blasting && !reduceMotion, initial: true) { _, pulse in
                     withAnimation(pulse ? .easeInOut(duration: 0.9).repeatForever(autoreverses: true) : nil) {
@@ -35,8 +48,35 @@ private struct Dial: View {
                     Text("RPM").font(.caption2).foregroundStyle(.secondary)
                 }.offset(y: 14)
             }.frame(maxWidth: .infinity).frame(height: 98)
-            Text("Max \(rpm(top))").font(.caption).foregroundStyle(.secondary)
+            if let range = miniRange {
+                Button {
+                    showingMinimum.toggle()
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("Min \(rpm(range.lowerBound)) · Max \(rpm(top)) RPM")
+                        Image(systemName: "info.circle").foregroundStyle(.blue)
+                    }.font(.caption)
+                }
+                .buttonStyle(.plain)
+                .help("Why does the fan keep spinning at idle?")
+                .popover(isPresented: $showingMinimum) {
+                    MinimumInfo(minimum: range.lowerBound)
+                }
+            } else {
+                Text("Max \(rpm(top))").font(.caption).foregroundStyle(.secondary)
+            }
         }
+    }
+}
+
+private struct MinimumInfo: View {
+    let minimum: Double
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Why is the fan still spinning?").font(.headline)
+            Text("The mark shows the minimum fan speed. While awake, this Mac mini normally idles around \(rpm(minimum)) RPM.")
+            Text("Start sets when Adaptive adds cooling. Below that threshold, macOS controls the fan after cooldown.")
+        }.frame(width: 240).fixedSize(horizontal: false, vertical: true).padding(14)
     }
 }
 
@@ -108,13 +148,24 @@ struct Panel: View {
                     .buttonStyle(.plain)
                     .background(control.mode == mode ? Color.blue : Color.secondary.opacity(0.12), in: Capsule())
                     .foregroundStyle(control.mode == mode ? Color.white : Color.primary)
-                    .disabled(mode != .system && (!supported || control.busy || control.mode == .test || (!control.active && !auto)))
+                    .disabled(mode != .system && (!supported || control.configuring || control.busy || control.mode == .test || (!control.active && !auto)))
                 }
             }
             let state = !supported ? "Monitoring only · unsupported hardware" :
                 (control.mode == .system && !auto && model.sample != nil && !control.busy ? "Automatic mode unconfirmed · check other fan apps or restart" :
                 (control.status.isEmpty ? "macOS manages cooling · Full Blast lasts 60s" : control.status))
             HStack(spacing: 10) {
+                if control.mode == .curves, control.active, !control.busy, let phase = control.phase {
+                    let tint: Color = phase == .idle ? .secondary : phase == .cooldown ? .teal : .blue
+                    HStack(spacing: 5) {
+                        Image(systemName: phase == .idle ? "apple.logo" : phase == .cooldown ? "arrow.down.right" : "fan.fill")
+                        Text(phase.rawValue).fontWeight(.semibold)
+                    }
+                    .foregroundStyle(tint)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(tint.opacity(0.12), in: Capsule())
+                    .accessibilityElement(children: .ignore).accessibilityLabel(phase.rawValue)
+                }
                 Text(state).foregroundStyle(.secondary).lineLimit(2).help(state)
                 if blast || control.mode == .test {
                     Button("Cancel") { control.choose(.system) }.buttonStyle(.link)
@@ -320,7 +371,10 @@ struct Panel: View {
             Toggle("Launch at login", isOn: Binding(get: { model.login }, set: model.setLogin))
             if supported {
                 Toggle("Remember System or Adaptive on launch", isOn: $model.rememberMode)
-                    .help("Adaptive requires macOS approval. Full Blast and tests never resume.")
+                    .help("Only System or Adaptive can resume. Full Blast and tests never resume.")
+                Toggle("Allow automatic fan control", isOn: Binding(get: { control.automaticAccess }, set: control.setAutomaticAccess))
+                    .disabled(control.busy || control.active || control.configuring)
+                    .help("Install or remove a local helper for this account and Breeze build. End any active session first.")
             }
             if !model.loginMessage.isEmpty { Text(model.loginMessage).font(.caption).lineLimit(2) }
             Divider()
@@ -336,7 +390,7 @@ struct Panel: View {
                     model.settings = settings
                 }.buttonStyle(.link)
             }
-            VStack(spacing:11) {
+            VStack(spacing:8) {
                 slider("Ramp Up", $model.settings.rise, 1...5)
                 slider("Hold", $model.settings.hold, 0...30)
                 slider("Ramp Down", $model.settings.fall, 1...90)
@@ -345,13 +399,13 @@ struct Panel: View {
             if control.active && control.mode == .system {
                 Button("End authorized session") { control.stop() }.buttonStyle(.link)
             } else {
-                Text("Approval expires on quit, sleep or a control error.").font(.caption).foregroundStyle(.secondary)
+                Text(control.automaticAccess ? "Automatic access is limited to this build and account." : "Approval expires on quit, sleep or a control error.").font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
             Divider()
             HStack {
                 Button("Test · 15s") { control.choose(.test) }
-                    .disabled(!supported || control.mode != .system || !auto || control.busy)
+                    .disabled(!supported || control.configuring || control.mode != .system || !auto || control.busy)
                     .help("Test fan speed up to full blast, then return to macOS")
                 Spacer()
                 Button("Quit Breeze") { NSApp.terminate(nil) }.keyboardShortcut("q")

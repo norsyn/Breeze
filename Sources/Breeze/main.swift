@@ -190,6 +190,8 @@ if CommandLine.arguments.contains("--diagnostics") || CommandLine.arguments.cont
     print("Breeze", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "source")
     print("Model", modelID(), ProcessInfo.processInfo.operatingSystemVersionString)
     print("Control model match", Hardware.current != nil)
+    print("Automatic fan service installed", AutomaticAccess.installed)
+    print("Last selected mode", UserDefaults.standard.string(forKey: "lastCoolingMode") ?? Mode.system.rawValue)
     for group in Component.allCases {
         print(group.rawValue, sample.sensors.filter { $0.group == group }.count, "probes")
     }

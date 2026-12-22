@@ -84,6 +84,25 @@ public struct Update: Codable {
     public let driver: Component?
     public let demand: Double
     public let cooling: Bool
+    public enum Phase: String {
+        case idle = "System Idle"
+        case adaptive = "Adaptive Cooling"
+        case cooldown = "Cooling Down"
+    }
+    public var phase: Phase {
+        if !owned { return .idle }
+        return cooling || driver == nil ? .cooldown : .adaptive
+    }
+
+    public var phaseDetail: String {
+        let percent = Int((demand * 100).rounded())
+        switch phase {
+        case .idle: return "macOS controls fan speed"
+        case .adaptive: return "\(driver?.rawValue ?? "Breeze") · \(percent)% demand"
+        case .cooldown: return percent == 0 ? "Returning to macOS" : "\(percent)% demand remaining"
+        }
+    }
+
     public init(_ sample: Snapshot, owned: Bool, regulator: Regulator, demand: Double?) {
         self.sample = sample
         self.owned = owned
@@ -120,6 +139,20 @@ public struct BlastTimer {
 // The mini can still report the old mode after accepting a write. Require a
 // sustained acknowledgement, including when unwinding an interrupted takeover.
 public enum MiniMode {
+    // Background usleep calls can be coalesced past the three-second reply
+    // deadline. poll with no descriptors waits without accumulating that delay.
+    // An interrupted wait must never shorten the confirmation interval.
+    public static func wait(milliseconds: Int32) {
+        let deadline = ProcessInfo.processInfo.systemUptime + Double(milliseconds) / 1000
+        var remaining = milliseconds
+        repeat {
+            if poll(nil, 0, remaining) < 0 && errno != EINTR {
+                usleep(UInt32(remaining) * 1000)
+            }
+            remaining = Int32(ceil((deadline - ProcessInfo.processInfo.systemUptime) * 1000))
+        } while remaining > 0
+    }
+
     public static func confirm(manual: Bool, read: () -> Double?, pause: () -> Void,
                                release: () -> Void = {}) -> Bool {
         let needed = manual ? 3 : 31
