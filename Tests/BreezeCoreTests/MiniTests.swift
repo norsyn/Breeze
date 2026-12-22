@@ -126,6 +126,20 @@ extension MiniTests {
         XCTAssertThrowsError(try check([], .full))
     }
 
+    func testSecondGPUBankCanRecoverButMixedFaultsStop() throws {
+        for gap in [["Tg1c"], ["Tg1d"], ["Tg1c","Tg1d"]] {
+            var coverage = Coverage(hardware: mini)
+            for (t, expected) in [Coverage.Decision.releaseToSystem, .releaseToSystem, .ready].enumerated() {
+                let frame = gpuFrame(t == 0 ? Set(gap) : [])
+                XCTAssertEqual(try coverage.decision(frame, owned: false, previous: Date(),
+                    thermal: .nominal, mode: .curves, now: Double(t)), expected)
+            }
+        }
+        var coverage = Coverage(hardware: mini)
+        XCTAssertThrowsError(try coverage.decision(gpuFrame(["Tg1c","Tg1k"]), owned: false,
+            previous: Date(), thermal: .nominal, mode: .curves, now: 0))
+    }
+
     func testGPUWaitStatusRoundTrip() throws {
         let update = Update(gpuFrame(["Tg1k"]), owned: false, regulator: Regulator(), demand: nil, waitingForGPU: true)
         let received = try JSONDecoder().decode(Update.self, from: JSONEncoder().encode(update))

@@ -156,9 +156,9 @@ struct Panel: View {
                 (control.status.isEmpty ? "macOS manages cooling · Full Blast lasts 60s" : control.status))
             HStack(spacing: 10) {
                 if control.mode == .curves, control.active, !control.busy, let phase = control.phase {
-                    let tint: Color = phase == .idle ? .secondary : phase == .cooldown ? .teal : .blue
+                    let tint: Color = phase == .waiting ? .orange : phase == .idle ? .secondary : phase == .cooldown ? .teal : .blue
                     HStack(spacing: 5) {
-                        Image(systemName: phase == .idle ? "apple.logo" : phase == .cooldown ? "arrow.down.right" : "fan.fill")
+                        Image(systemName: phase == .waiting ? "clock" : phase == .idle ? "apple.logo" : phase == .cooldown ? "arrow.down.right" : "fan.fill")
                         Text(phase.rawValue).fontWeight(.semibold)
                     }
                     .foregroundStyle(tint)

@@ -37,7 +37,7 @@ public struct Coverage {
                 throw ControlFault("Too few GPU readings")
             }
             if !missing.isEmpty {
-                guard mode == .curves, missing.isSubset(of: ["Tg1k", "Tg1l"]) else {
+                guard mode == .curves, (missing.isSubset(of: ["Tg1k", "Tg1l"]) || missing.isSubset(of: ["Tg1c", "Tg1d"])) else {
                     throw ControlFault("Missing probes " + missing.sorted().joined(separator: " "))
                 }
                 gapStart = gapStart ?? now
@@ -111,7 +111,7 @@ public struct Update: Codable {
     public let cooling: Bool
     private let waitingForGPU: Bool?
     public enum Phase: String {
-        case waiting = "Checking GPU"
+        case waiting = "Checking sensors…"
         case idle = "System Idle"
         case adaptive = "Adaptive Cooling"
         case cooldown = "Cooling Down"

@@ -6,7 +6,7 @@ See which component is heating up, check fan speed and decide how quickly your M
 
 **[Try the interactive demo](https://breezemac.app/)** — Switch to Full Blast, simulate a heavy workload or adjust cooling thresholds in your browser. No download required. The demo never touches your Mac’s fans.
 
-**0.4.7 beta · Build 16** · Experimental single-fan support for the M4 Pro Mac mini. [Build 6 test results](#what-we-measured-on-this-mac) · [Compatibility](#built-and-tested-on) · [Get started](#get-started)
+**0.4.8 beta · Build 17** · Experimental single-fan support for the M4 Pro Mac mini. [Build 6 test results](#what-we-measured-on-this-mac) · [Compatibility](#built-and-tested-on) · [Get started](#get-started)
 
 ## 01 · Fan speed and temperature
 
@@ -143,13 +143,15 @@ The selected mode stays **Adaptive** while the status underneath changes.
 - **System Idle** means macOS controls fan speed while Breeze watches the sensors. On the M4 Pro mini, macOS usually requests about 1,000 RPM at idle. Start controls when Breeze takes over.
 - **Adaptive Cooling** shows the component requesting the most cooling and the current demand.
 - **Cooling Down** shows remaining demand while the fan slows. Breeze confirms automatic control before showing System Idle.
-- **Checking GPU** means the Mac mini is waiting for complete temperature readings. macOS controls the fan during this check.
+- **Checking sensors…** means the Mac mini is waiting for complete temperature readings. macOS controls the fan during this check.
 
 ### GPU sensor interruptions on the M4 Pro Mac mini
 
-Build 16 keeps Adaptive selected during a brief loss of `Tg1k`, `Tg1l` or both on Mac16,11. All other required sensors and at least 20 GPU readings must be available. Breeze immediately returns the fan to macOS and needs two consecutive complete samples within 10 seconds of the first gap to resume. It never substitutes an old temperature. Another gap restarts the sample count without extending the deadline.
+Build 17 keeps Adaptive selected when one or both readings from a single GPU pair disappear briefly on Mac16,11. The supported pairs are `Tg1c` / `Tg1d` and `Tg1k` / `Tg1l`. Losing required readings from both pairs in one sample ends the session. All other required sensors and at least 20 GPU readings must be available. Breeze immediately returns the fan to macOS and needs two consecutive complete samples within 10 seconds of the first gap to resume. It never substitutes an old temperature. Another gap restarts the sample count without extending the deadline.
 
-**Missing probes** means required temperature readings were unavailable outside that recovery rule. For example, a later interruption involving `Tg1c` and `Tg1d` stopped Adaptive on the test Mac mini. Check that the fan is in automatic mode before selecting Adaptive again. If the warning returns, leave Breeze in System and include the sensor names in a bug report. A recovery timeout or failed handoff also ends the session. Startup, Full Blast and MacBook Pro sensor checks remain unchanged.
+**Sensor unavailable · macOS in control** means Adaptive stopped and Breeze verified automatic mode. If Breeze instead says **Check fan control**, verify automatic mode before continuing. The last sensor fault is available through `--diagnostics`. Startup, Full Blast and MacBook Pro sensor checks remain unchanged.
+
+**Build 17 verification** included 40 automated tests. A simulated loss of `Tg1c` and `Tg1d` kept Adaptive selected through the handoff and resumed cooling after two complete readings. A silent helper still triggered the timeout.
 
 **Build 16 verification** covered 39 automated tests and two live Adaptive cycles on Mac16,11. The fan reached 2,337 and 1,308 RPM and returned to automatic control after both cycles. The two affected readings were present in all 90 samples during those cycles. A separate simulation verified that the controller stayed in Adaptive through a drop in `Tg1k` and `Tg1l` and resumed cooling after two complete samples.
 

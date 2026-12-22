@@ -208,6 +208,15 @@ final class Controller: ObservableObject {
         let result = stopReason.isEmpty ? output : stopReason + " " + output
         cleanup()
         status = result.isEmpty ? "Session ended" : result.contains("(-128)") ? "Authorization canceled." : String(result.prefix(220))
+        if Hardware.current == .mini, stopReason.isEmpty, output.hasPrefix("Worker "),
+           ["Missing probes ", "Too few GPU readings", "GPU readings did not stabilize", "Missing readings for "].contains(where: output.contains) {
+            UserDefaults.standard.set(String(output.prefix(220)), forKey: "lastSensorFault")
+            if let sample = try? Monitor().sample(), Hardware.mini.matches(sample.fans, owned: false) {
+                status = "Sensor unavailable · macOS in control"
+            } else {
+                status = "Sensor unavailable · Check fan control"
+            }
+        }
         completed?(ok, result)
     }
 
